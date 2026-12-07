@@ -4,9 +4,16 @@ const fields = require('./fields');
 const records = require('./records');
 const lists = require('./lists');
 const { httpError } = require('./validate');
+const events = require('./events');
+const working = require('./working');
+const calendar = require('./calendar');
+const leaves = require('./leaves');
+const attendance = require('./attendance');
+const manpower = require('./manpower');
+const { dashboard } = require('./dashboard');
 
 const BODY_LIMIT = 1024 * 1024;
-const WRITES = new Set(['POST', 'PATCH', 'DELETE']);
+const WRITES = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 const routes = [];
 function on(method, pattern, fn) {
@@ -41,6 +48,42 @@ on('POST', '/api/lists/:list', c => [201, lists.addValue(c.db, c.p.list, c.body)
 on('PATCH', '/api/lists/:list/:id', c => [200, lists.renameValue(c.db, c.p.list, c.p.id, c.body)]);
 on('POST', '/api/lists/:list/:id/archive', c => [200, lists.setValueArchived(c.db, c.p.list, c.p.id, true)]);
 on('POST', '/api/lists/:list/:id/restore', c => [200, lists.setValueArchived(c.db, c.p.list, c.p.id, false)]);
+
+on('GET', '/api/settings/calendar', c => [200, calendar.getCalendar(c.db)]);
+on('PUT', '/api/settings/calendar', c => [200, calendar.setCalendar(c.db, c.body)]);
+on('GET', '/api/holidays', c => [200, calendar.listHolidays(c.db, c.q)]);
+on('POST', '/api/holidays', c => [201, calendar.addHoliday(c.db, c.body)]);
+on('DELETE', '/api/holidays/:id', c => [200, calendar.removeHoliday(c.db, c.p.id)]);
+on('GET', '/api/calendar', c => [200, calendar.range(c.db, c.q)]);
+
+for (const w of ['workers', 'worker']) {
+  on('GET', `/api/${w}/open-slots`, c => [200, working.openSlots(c.db)]);
+  on('GET', `/api/${w}/:id/events`, c => {
+    records.get(c.db, 'worker', c.p.id, { includeDeleted: true }); // 404 for an unknown worker
+    return [200, events.list(c.db, Number(c.p.id))];
+  });
+}
+
+on('GET', '/api/leaves/returning', c => [200, leaves.returningSoon(c.db, c.q)]);
+on('GET', '/api/leaves', c => [200, leaves.list(c.db, c.q)]);
+on('POST', '/api/leaves', c => [201, leaves.create(c.db, c.body)]);
+on('POST', '/api/leaves/:id/cancel', c => [200, leaves.setStatus(c.db, c.p.id, 'cancelled')]);
+on('POST', '/api/leaves/:id/restore', c => [200, leaves.setStatus(c.db, c.p.id, 'approved')]);
+on('PATCH', '/api/leaves/:id', c => [200, leaves.update(c.db, c.p.id, c.body)]);
+
+on('GET', '/api/daily-log', c => [200, attendance.dailyLog(c.db, c.q)]);
+on('POST', '/api/daily-log/match', c => [200, attendance.match(c.db, c.body)]);
+on('POST', '/api/daily-log', c => [200, attendance.post(c.db, c.body)]);
+on('PATCH', '/api/attendance/:worker_id/:date', c => [200, attendance.edit(c.db, c.p.worker_id, c.p.date, c.body)]);
+on('DELETE', '/api/attendance/:worker_id/:date', c => [200, attendance.remove(c.db, c.p.worker_id, c.p.date)]);
+
+on('GET', '/api/requirements', c => [200, manpower.listRequirements(c.db, c.q)]);
+on('POST', '/api/requirements', c => [201, manpower.upsertRequirement(c.db, c.body)]);
+on('PATCH', '/api/requirements/:id', c => [200, manpower.updateRequirement(c.db, c.p.id, c.body)]);
+on('DELETE', '/api/requirements/:id', c => [200, manpower.removeRequirement(c.db, c.p.id)]);
+on('GET', '/api/manpower/check', c => [200, manpower.check(c.db, c.q)]);
+on('GET', '/api/manpower', c => [200, manpower.manpower(c.db, c.q)]);
+on('GET', '/api/dashboard', c => [200, dashboard(c.db, c.q)]);
 
 on('GET', '/api/:entity', c => [200, records.list(c.db, entity(c.p.entity), c.q)]);
 on('POST', '/api/:entity', c => [201, records.create(c.db, entity(c.p.entity), c.body)]);

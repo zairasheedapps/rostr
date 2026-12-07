@@ -138,19 +138,20 @@ test('10. list rename cascades to workers; archived value stays on its records',
   db.close();
 });
 
-test('14. statuses: the group drives the logic; a new leave status counts as leave', () => {
+test('14. statuses: the group drives the logic; a new working-group status counts as working', () => {
   const db = h.newDb();
-  const s = lists.addStatus(db, { label: 'Maternity leave', group: 'leave' });
+  h.throwsHttp(() => lists.addStatus(db, { label: 'Maternity leave', group: 'leave' }), 400); // leave is a record, not a group
+  const s = lists.addStatus(db, { label: 'Maternity leave', group: 'working' });
   assert.equal(s.value, 'maternity_leave');
-  assert.equal(lists.statusGroup(db, 'maternity_leave'), 'leave');
+  assert.equal(lists.statusGroup(db, 'maternity_leave'), 'working');
   assert.equal(lists.statusGroup(db, 'active'), 'working');
   assert.equal(lists.statusGroup(db, 'nope'), null);
   const w = worker(db, 1, { status: 'maternity_leave' });
-  assert.equal(lists.statusGroup(db, w.status), 'leave');
+  assert.equal(lists.statusGroup(db, w.status), 'working');
   h.throwsHttp(() => worker(db, 2, { status: 'nope' }), 400);
   assert.equal(worker(db, 3).status, 'active'); // default
   h.throwsHttp(() => lists.addStatus(db, { label: 'X', group: 'weird' }), 400);
-  h.throwsHttp(() => lists.addStatus(db, { label: 'Maternity leave', group: 'leave' }), 409);
+  h.throwsHttp(() => lists.addStatus(db, { label: 'Maternity leave', group: 'working' }), 409);
   // value never changes; label and group can
   h.throwsHttp(() => lists.updateStatus(db, s.id, { value: 'other' }), 400);
   assert.equal(lists.updateStatus(db, s.id, { label: 'Parental', group: 'inactive' }).value, 'maternity_leave');

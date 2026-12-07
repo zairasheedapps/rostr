@@ -51,7 +51,7 @@ test('11. API smoke: one request per route, status codes', async () => {
   await ok('POST', `/api/worker/${w.id}/restore`, undefined, 200);
   await ok('GET', '/api/sites', undefined, 200);
 
-  assert.equal((await ok('GET', '/api/statuses', undefined, 200)).length, 5);
+  assert.equal((await ok('GET', '/api/statuses', undefined, 200)).length, 4);
   const st = await ok('POST', '/api/statuses', { label: 'Absconded', group: 'inactive' }, 201);
   await ok('PATCH', `/api/statuses/${st.id}`, { color: '#f00' }, 200);
   await ok('POST', `/api/statuses/${st.id}/archive`, undefined, 200);

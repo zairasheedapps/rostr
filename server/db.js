@@ -33,6 +33,37 @@ CREATE TABLE fields (
   show_list INTEGER NOT NULL DEFAULT 0, show_filter INTEGER NOT NULL DEFAULT 0, show_export INTEGER NOT NULL DEFAULT 1,
   builtin INTEGER NOT NULL DEFAULT 0, archived_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   UNIQUE (entity, key));
+`, `
+ALTER TABLE lists ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE workers ADD COLUMN replaces_id INTEGER REFERENCES workers(id);
+ALTER TABLE workers ADD COLUMN replacement_type TEXT;
+ALTER TABLE workers ADD COLUMN no_replacement_needed INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX workers_replaces ON workers(replaces_id);
+CREATE TABLE holidays (id INTEGER PRIMARY KEY, date TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+CREATE TABLE leaves (
+  id INTEGER PRIMARY KEY, worker_id INTEGER NOT NULL REFERENCES workers(id), type TEXT NOT NULL,
+  from_date TEXT NOT NULL, to_date TEXT NOT NULL CHECK (to_date >= from_date), reason TEXT,
+  status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('approved', 'cancelled')),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX leaves_worker ON leaves(worker_id, from_date, to_date);
+CREATE TABLE attendance (
+  id INTEGER PRIMARY KEY, worker_id INTEGER NOT NULL REFERENCES workers(id), date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('present', 'absent')), remark TEXT,
+  source TEXT NOT NULL CHECK (source IN ('daily_log', 'manual')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (worker_id, date));
+CREATE INDEX attendance_date ON attendance(date);
+CREATE TABLE requirements (
+  id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id), position TEXT NOT NULL,
+  required INTEGER NOT NULL CHECK (required >= 0), notes TEXT, UNIQUE (site_id, position));
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY, worker_id INTEGER NOT NULL REFERENCES workers(id),
+  type TEXT NOT NULL CHECK (type IN ('created', 'status', 'site', 'position', 'shift', 'deleted', 'restored', 'leave_added', 'leave_cancelled')),
+  from_value TEXT, to_value TEXT, effective_date TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
+CREATE INDEX events_worker ON events(worker_id);
+INSERT INTO settings (key, value) VALUES ('weekly_off_days', '[]');
+INSERT INTO lists (list, value, sort) VALUES
+  ('leave_types', 'Annual', 1), ('leave_types', 'Sick', 2), ('leave_types', 'Emergency', 3),
+  ('leave_types', 'Unpaid', 4), ('leave_types', 'Other', 5);
 `];
 
 function tx(db, fn) {
@@ -68,4 +99,4 @@ function open(dir = dataDir()) {
   return db;
 }
 
-module.exports = { open, dataDir, tx };
+module.exports = { open, dataDir, tx, MIGRATIONS };

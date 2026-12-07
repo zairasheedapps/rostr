@@ -45,4 +45,4 @@ function keyFromLabel(label) {
   return k;
 }
 
-module.exports = { TYPES, KEY_RE, httpError, checkValue, keyFromLabel };
+module.exports = { TYPES, KEY_RE, isDate, httpError, checkValue, keyFromLabel };

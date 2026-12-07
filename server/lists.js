@@ -18,47 +18,66 @@ function cleanText(v, name, max = 100) {
   return v.trim();
 }
 
-function column(list) {
+function target(list) {
   if (!Object.hasOwn(LISTS, list)) throw httpError(404, 'not_found', 'Unknown list');
   return LISTS[list];
 }
 
+const shapeValue = (r) => ({ ...r, meta: JSON.parse(r.meta) });
+
 const getList = (db, list, id) => {
   const row = /^\d+$/.test(String(id)) && db.prepare('SELECT * FROM lists WHERE list = ? AND id = ?').get(list, Number(id));
   if (!row) throw httpError(404, 'not_found', 'List value not found');
-  return row;
+  return shapeValue(row);
 };
 
+// Shift times: { start, end } as HH:MM, both optional. end < start is an overnight shift. Other lists take no meta.
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanMeta(list, m) {
+  if (list !== 'shifts') throw bad('meta is only for the shifts list');
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) throw bad('meta must be an object');
+  const out = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (k !== 'start' && k !== 'end') throw bad(`unknown meta key "${k}"`);
+    if (v === null || v === '') continue;
+    if (typeof v !== 'string' || !TIME_RE.test(v)) throw bad(`${k} must be a time as HH:MM`);
+    out[k] = v;
+  }
+  return JSON.stringify(out);
+}
+
 function listValues(db, list, includeArchived) {
-  column(list);
+  target(list);
   const where = includeArchived ? '' : ' AND archived_at IS NULL';
-  return db.prepare(`SELECT * FROM lists WHERE list = ?${where} ORDER BY sort, id`).all(list);
+  return db.prepare(`SELECT * FROM lists WHERE list = ?${where} ORDER BY sort, id`).all(list).map(shapeValue);
 }
 
 function addValue(db, list, b) {
-  column(list);
+  target(list);
   const value = cleanText(b.value, 'value');
+  const meta = b.meta === undefined ? '{}' : cleanMeta(list, b.meta);
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM lists WHERE list = ?').get(list).n;
-  const r = guard(() => db.prepare('INSERT INTO lists (list, value, sort) VALUES (?, ?, ?)').run(list, value, sort));
+  const r = guard(() => db.prepare('INSERT INTO lists (list, value, sort, meta) VALUES (?, ?, ?, ?)').run(list, value, sort, meta));
   return getList(db, list, r.lastInsertRowid);
 }
 
-// A rename also rewrites the worker column, so records keep pointing at the same thing.
+// A rename also rewrites the column that stores the value, so records keep pointing at the same thing.
 function renameValue(db, list, id, b) {
-  const col = column(list);
+  const t = target(list);
   return tx(db, () => {
     const row = getList(db, list, id);
+    if (b.meta !== undefined) db.prepare('UPDATE lists SET meta = ? WHERE id = ?').run(cleanMeta(list, b.meta), row.id);
     if (b.value !== undefined) {
       const value = cleanText(b.value, 'value');
       guard(() => db.prepare('UPDATE lists SET value = ? WHERE id = ?').run(value, row.id));
-      db.prepare(`UPDATE workers SET ${col} = ? WHERE ${col} = ?`).run(value, row.value);
+      db.prepare(`UPDATE ${t.table} SET ${t.col} = ? WHERE ${t.col} = ?`).run(value, row.value);
     }
     return getList(db, list, row.id);
   });
 }
 
 function setValueArchived(db, list, id, archived) {
-  column(list);
+  target(list);
   const row = getList(db, list, id);
   db.prepare('UPDATE lists SET archived_at = ? WHERE id = ?').run(archived ? now() : null, row.id);
   return getList(db, list, row.id);

@@ -3,6 +3,10 @@
 const { ENTITIES } = require('./entities');
 const fields = require('./fields');
 const { checkValue, httpError } = require('./validate');
+const { tx } = require('./db');
+const { today } = require('./dates');
+const events = require('./events');
+const working = require('./working');
 
 const bad = (msg) => httpError(400, 'invalid_value', msg);
 const now = () => new Date().toISOString();
@@ -42,7 +46,8 @@ function coreValue(db, d, v) {
   }
   if (v === null) { if (d.required) throw bad(`${d.label} is required`); return null; }
   let found;
-  if (d.type === 'ref') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM sites WHERE id = ? AND deleted_at IS NULL').get(v); // site is the only ref
+  if (d.type === 'ref' && d.ref === 'worker') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM workers WHERE id = ?').get(v); // may be deleted or offboarded
+  else if (d.type === 'ref') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM sites WHERE id = ? AND deleted_at IS NULL').get(v);
   else if (d.list === 'statuses') found = typeof v === 'string' && db.prepare('SELECT 1 FROM statuses WHERE value = ?').get(v);
   else found = typeof v === 'string' && db.prepare('SELECT 1 FROM lists WHERE list = ? AND value = ?').get(d.list, v);
   if (!found) throw bad(`${d.label}: unknown value`);
@@ -80,47 +85,76 @@ function coreFromBody(db, entity, body, isCreate) {
   return cols;
 }
 
-function create(db, entity, body) {
-  const E = ENTITIES[entity];
-  const cols = coreFromBody(db, entity, body, true);
-  const custom = customValues(db, entity, body.custom, true);
-  // Column names come from the fixed core definitions only.
-  const names = [...Object.keys(cols), 'custom', 'created_at', 'updated_at'];
-  const t = now();
-  const r = write(() => db.prepare(`INSERT INTO ${E.table} (${names.join(', ')}) VALUES (${marks(names.length)})`)
-    .run(...Object.values(cols), JSON.stringify(custom), t, t));
-  return get(db, entity, r.lastInsertRowid);
+// Replacement link rules on the final state: not itself, and the type goes with the link.
+function replacementRules(row, cols) {
+  if (cols.replaces_id === null && !('replacement_type' in cols)) cols.replacement_type = null;
+  const id = 'replaces_id' in cols ? cols.replaces_id : (row ? row.replaces_id : null);
+  const type = 'replacement_type' in cols ? cols.replacement_type : (row ? row.replacement_type : null);
+  if (id !== null && row && id === row.id) throw bad('A worker cannot replace itself');
+  if (id !== null && type === null) throw bad('replacement_type is required with replaces_id');
+  if (id === null && type !== null) throw bad('replacement_type needs replaces_id');
 }
 
-function update(db, entity, id, body) {
+function create(db, entity, input) {
   const E = ENTITIES[entity];
-  const row = getRow(db, entity, id);
-  const cols = coreFromBody(db, entity, body, false);
-  const custom = { ...JSON.parse(row.custom), ...customValues(db, entity, body.custom, false) };
-  const sets = [...Object.keys(cols).map(k => `${k} = ?`), 'custom = ?', 'updated_at = ?'];
-  write(() => db.prepare(`UPDATE ${E.table} SET ${sets.join(', ')} WHERE id = ?`)
-    .run(...Object.values(cols), JSON.stringify(custom), now(), row.id));
-  return get(db, entity, row.id);
+  const isW = entity === 'worker';
+  const { body, ev } = isW ? events.splitBody(input) : { body: input };
+  return tx(db, () => {
+    const cols = coreFromBody(db, entity, body, true);
+    if (isW) replacementRules(null, cols);
+    const custom = customValues(db, entity, body.custom, true);
+    // Column names come from the fixed core definitions only.
+    const names = [...Object.keys(cols), 'custom', 'created_at', 'updated_at'];
+    const t = now();
+    const r = write(() => db.prepare(`INSERT INTO ${E.table} (${names.join(', ')}) VALUES (${marks(names.length)})`)
+      .run(...Object.values(cols), JSON.stringify(custom), t, t));
+    if (isW) events.add(db, r.lastInsertRowid, 'created', null, null, ev.date, ev.note);
+    return get(db, entity, r.lastInsertRowid);
+  });
+}
+
+function update(db, entity, id, input) {
+  const E = ENTITIES[entity];
+  const isW = entity === 'worker';
+  const { body, ev } = isW ? events.splitBody(input) : { body: input };
+  return tx(db, () => {
+    const row = getRow(db, entity, id);
+    const cols = coreFromBody(db, entity, body, false);
+    if (isW) replacementRules(row, cols);
+    const custom = { ...JSON.parse(row.custom), ...customValues(db, entity, body.custom, false) };
+    const sets = [...Object.keys(cols).map(k => `${k} = ?`), 'custom = ?', 'updated_at = ?'];
+    write(() => db.prepare(`UPDATE ${E.table} SET ${sets.join(', ')} WHERE id = ?`)
+      .run(...Object.values(cols), JSON.stringify(custom), now(), row.id));
+    if (isW) events.track(db, row, cols, ev);
+    return get(db, entity, row.id);
+  });
 }
 
 function get(db, entity, id, { includeArchived = false, includeDeleted = false } = {}) {
-  return shape(entity, getRow(db, entity, id, includeDeleted), includeArchived ? null : activeKeys(db, entity));
+  const out = shape(entity, getRow(db, entity, id, includeDeleted), includeArchived ? null : activeKeys(db, entity));
+  return entity === 'worker' ? Object.assign(out, working.extras(db, out)) : out;
 }
 
 function remove(db, entity, id) {
-  const row = getRow(db, entity, id);
-  if (entity === 'site') {
-    const n = db.prepare('SELECT COUNT(*) AS n FROM workers WHERE site_id = ? AND deleted_at IS NULL').get(row.id).n;
-    if (n) throw httpError(409, 'site_in_use', `${n} workers still belong to this site`, { count: n });
-  }
-  db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = ?, updated_at = ? WHERE id = ?`).run(now(), now(), row.id);
-  return { ok: true };
+  return tx(db, () => {
+    const row = getRow(db, entity, id);
+    if (entity === 'site') {
+      const n = db.prepare('SELECT COUNT(*) AS n FROM workers WHERE site_id = ? AND deleted_at IS NULL').get(row.id).n;
+      if (n) throw httpError(409, 'site_in_use', `${n} workers still belong to this site`, { count: n });
+    }
+    db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = ?, updated_at = ? WHERE id = ?`).run(now(), now(), row.id);
+    if (entity === 'worker') events.add(db, row.id, 'deleted', null, null, today(), null);
+    return { ok: true };
+  });
 }
 
 function restore(db, entity, id) {
-  const row = getRow(db, entity, id, true);
-  write(() => db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = NULL, updated_at = ? WHERE id = ?`).run(now(), row.id));
-  return get(db, entity, row.id);
+  return tx(db, () => {
+    const row = getRow(db, entity, id, true);
+    write(() => db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = NULL, updated_at = ? WHERE id = ?`).run(now(), row.id));
+    if (entity === 'worker') events.add(db, row.id, 'restored', null, null, today(), null);
+    return get(db, entity, row.id);
+  });
 }
 
 // ---- list, search, filter ----

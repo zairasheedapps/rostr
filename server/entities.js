@@ -13,6 +13,9 @@ const ENTITIES = {
       { key: 'vendor', label: 'Vendor', type: 'list', list: 'vendors' },
       { key: 'joining_date', label: 'Joining date', type: 'date' },
       { key: 'last_working_date', label: 'Last working date', type: 'date' },
+      { key: 'replaces_id', label: 'Replaces', type: 'ref', ref: 'worker' },
+      { key: 'replacement_type', label: 'Replacement type', type: 'select', options: ['permanent', 'temporary'] },
+      { key: 'no_replacement_needed', label: 'No replacement needed', type: 'yesno', required: true, default: false },
     ],
   },
   site: {
@@ -24,14 +27,19 @@ const ENTITIES = {
   },
 };
 
-// Pick list name -> worker column it feeds.
-const LISTS = { positions: 'position', shifts: 'shift', vendors: 'vendor' };
+// Pick list name -> the table column that stores its values (a rename rewrites it). Fixed names: safe in SQL text.
+const LISTS = {
+  positions: { table: 'workers', col: 'position' },
+  shifts: { table: 'workers', col: 'shift' },
+  vendors: { table: 'workers', col: 'vendor' },
+  leave_types: { table: 'leaves', col: 'type' },
+};
 
-const GROUPS = ['working', 'leave', 'inactive', 'offboarded'];
+// Leave is a record with dates, not a status, so there is no 'leave' group.
+const GROUPS = ['working', 'inactive', 'offboarded'];
 
 const SEED_STATUSES = [
   ['active', 'Active', 'working'],
-  ['on_leave', 'On leave', 'leave'],
   ['inactive', 'Inactive', 'inactive'],
   ['resigned', 'Resigned', 'offboarded'],
   ['offboarded', 'Offboarded', 'offboarded'],
