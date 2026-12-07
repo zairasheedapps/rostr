@@ -134,4 +134,4 @@ function match(db, b) {
   return matchLines(rowsFor(db, D), b.text);
 }
 
-module.exports = { dailyLog, post, edit, remove, match };
+module.exports = { dailyLog, rowsFor, post, edit, remove, match };

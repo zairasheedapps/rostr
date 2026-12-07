@@ -66,9 +66,16 @@ INSERT INTO lists (list, value, sort) VALUES
   ('leave_types', 'Unpaid', 4), ('leave_types', 'Other', 5);
 `];
 
+// Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.
+let sp = 0;
 function tx(db, fn) {
-  db.exec('BEGIN');
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+  const nested = db.isTransaction;
+  const name = 'sp' + sp++;
+  db.exec(nested ? `SAVEPOINT ${name}` : 'BEGIN');
+  try { const r = fn(); db.exec(nested ? `RELEASE ${name}` : 'COMMIT'); return r; } catch (e) {
+    db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : 'ROLLBACK');
+    throw e;
+  }
 }
 
 function migrate(db) {

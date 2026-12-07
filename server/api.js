@@ -11,14 +11,18 @@ const leaves = require('./leaves');
 const attendance = require('./attendance');
 const manpower = require('./manpower');
 const { dashboard } = require('./dashboard');
+const exporter = require('./export');
+const importer = require('./import');
 
 const BODY_LIMIT = 1024 * 1024;
+const IMPORT_LIMIT = 14 * 1024 * 1024; // a 10 MB xlsx is about 13.4 MB as base64 JSON
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const WRITES = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 const routes = [];
-function on(method, pattern, fn) {
+function on(method, pattern, fn, limit = BODY_LIMIT) {
   const names = [...pattern.matchAll(/:(\w+)/g)].map(m => m[1]);
-  routes.push({ method, names, re: new RegExp('^' + pattern.replace(/:\w+/g, '([^/]+)') + '$'), fn });
+  routes.push({ method, names, re: new RegExp('^' + pattern.replace(/:\w+/g, '([^/]+)') + '$'), fn, limit });
 }
 
 // URL entity: singular (worker) or plural (workers).
@@ -85,6 +89,16 @@ on('GET', '/api/manpower/check', c => [200, manpower.check(c.db, c.q)]);
 on('GET', '/api/manpower', c => [200, manpower.manpower(c.db, c.q)]);
 on('GET', '/api/dashboard', c => [200, dashboard(c.db, c.q)]);
 
+// An export handler resolves to { name, buffer }; the router sends it as a download.
+const download = (fn) => async c => { const { name, buffer } = await fn(c.db, c.q); return [200, buffer, name]; };
+on('GET', '/api/export/workers', download(exporter.workers));
+on('GET', '/api/export/daily', download(exporter.daily));
+on('GET', '/api/export/month', download(exporter.month));
+on('GET', '/api/export/manpower', download(exporter.manpower));
+on('GET', '/api/export/leaves', download(exporter.leaves));
+on('POST', '/api/import/workers/preview', async c => [200, await importer.preview(c.db, c.body)], IMPORT_LIMIT);
+on('POST', '/api/import/workers/commit', async c => [200, await importer.commit(c.db, c.body)], IMPORT_LIMIT);
+
 on('GET', '/api/:entity', c => [200, records.list(c.db, entity(c.p.entity), c.q)]);
 on('POST', '/api/:entity', c => [201, records.create(c.db, entity(c.p.entity), c.body)]);
 on('POST', '/api/:entity/:id/restore', c => [200, records.restore(c.db, entity(c.p.entity), c.p.id)]);
@@ -92,13 +106,13 @@ on('GET', '/api/:entity/:id', c => [200, records.get(c.db, entity(c.p.entity), c
 on('PATCH', '/api/:entity/:id', c => [200, records.update(c.db, entity(c.p.entity), c.p.id, c.body)]);
 on('DELETE', '/api/:entity/:id', c => [200, records.remove(c.db, entity(c.p.entity), c.p.id)]);
 
-function readBody(req) {
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    const tooBig = () => httpError(400, 'body_too_large', 'Body is larger than 1 MB');
-    if (Number(req.headers['content-length'] || 0) > BODY_LIMIT) return reject(tooBig());
+    const tooBig = () => httpError(400, 'body_too_large', `Body is larger than ${limit / 1024 / 1024} MB`);
+    if (Number(req.headers['content-length'] || 0) > limit) return reject(tooBig());
     const chunks = [];
     let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > BODY_LIMIT) { chunks.length = 0; reject(tooBig()); } else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > limit) { chunks.length = 0; reject(tooBig()); } else chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
@@ -113,7 +127,11 @@ function parseBody(text, req) {
   return body;
 }
 
-function send(res, status, obj) {
+function send(res, status, obj, filename) {
+  if (Buffer.isBuffer(obj)) {
+    res.writeHead(status, { 'content-type': XLSX, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'no-store' });
+    return res.end(obj);
+  }
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(obj));
 }
@@ -137,12 +155,12 @@ function createHandler(db, getPort) {
       }
       if (!hit) throw httpError(404, 'not_found', 'Not found');
 
-      const body = write ? parseBody(await readBody(req), req) : {};
+      const body = write ? parseBody(await readBody(req, hit.r.limit), req) : {};
       let p;
       try { p = Object.fromEntries(hit.r.names.map((n, i) => [n, decodeURIComponent(hit.m[i + 1])])); }
       catch { throw httpError(400, 'bad_path', 'Bad URL encoding'); }
-      const [status, out] = hit.r.fn({ db, p, q: url.searchParams, body });
-      send(res, status, out);
+      const [status, out, filename] = await hit.r.fn({ db, p, q: url.searchParams, body });
+      send(res, status, out, filename);
     } catch (e) {
       if (!e.status) { console.error(e); return send(res, 500, { error: 'Internal error', code: 'internal' }); }
       send(res, e.status, { error: e.message, code: e.code, ...e.extra });
