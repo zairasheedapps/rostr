@@ -2,6 +2,8 @@
 const TYPES = ['text', 'longtext', 'number', 'date', 'select', 'yesno', 'phone', 'email', 'file'];
 const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
+const LIMITS = { workers: 5000, fields: 100, sites: 500, list_values: 500 };
+
 function httpError(status, code, message, extra) {
   return Object.assign(new Error(message), { status, code, extra });
 }
@@ -37,6 +39,13 @@ function checkValue(def, v) {
   return v;
 }
 
+// 409 limit_reached when the counting query (a COUNT(*) AS n) is already at the limit.
+function checkLimit(db, what, sql, ...params) {
+  if (db.prepare(sql).get(...params).n >= LIMITS[what]) {
+    throw httpError(409, 'limit_reached', `Limit reached: at most ${LIMITS[what]} ${what.replace('_', ' ')}`, { limit: LIMITS[what] });
+  }
+}
+
 // Label to key-like text: lowercase, non-alphanumerics to _, max 40, starts with a letter. Uniqueness is the caller's job.
 function keyFromLabel(label) {
   let k = String(label).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
@@ -45,4 +54,4 @@ function keyFromLabel(label) {
   return k;
 }
 
-module.exports = { TYPES, KEY_RE, isDate, httpError, checkValue, keyFromLabel };
+module.exports = { LIMITS, checkLimit, TYPES, KEY_RE, isDate, httpError, checkValue, keyFromLabel };

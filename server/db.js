@@ -64,6 +64,16 @@ INSERT INTO settings (key, value) VALUES ('weekly_off_days', '[]');
 INSERT INTO lists (list, value, sort) VALUES
   ('leave_types', 'Annual', 1), ('leave_types', 'Sick', 2), ('leave_types', 'Emergency', 3),
   ('leave_types', 'Unpaid', 4), ('leave_types', 'Other', 5);
+`, `
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, full_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('manager', 'supervisor', 'viewer')), password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  last_login_at TEXT, password_changed_at TEXT NOT NULL);
+CREATE TABLE sessions (
+  id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, user_agent TEXT);
+CREATE INDEX sessions_user ON sessions(user_id);
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.

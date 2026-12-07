@@ -7,9 +7,11 @@ const fields = require('./fields');
 const records = require('./records');
 const lists = require('./lists');
 const { XLSX_CORE } = require('./export');
+const zip = require('./zip');
 
 const bad = (m, code = 'invalid_value') => httpError(400, code, m);
 const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_ROWS = 5000;
 const LIST_OF = { status: null, position: 'positions', shift: 'shifts', vendor: 'vendors' };
 const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -22,6 +24,7 @@ async function loadSheet(b) {
   const buf = Buffer.from(text, 'base64');
   if (buf.length > MAX_BYTES) throw bad('file is larger than 10 MB', 'bad_file');
   if (buf.length < 4 || buf.toString('latin1', 0, 2) !== 'PK') throw bad('file is not an xlsx file', 'bad_file');
+  zip.read(buf); // refuses zip bombs, zip64, encryption and damaged files before exceljs sees them
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf); } catch { throw bad('file is not an xlsx file', 'bad_file'); }
   if (b.sheet !== undefined && typeof b.sheet !== 'string') throw bad('sheet must be a sheet name');
@@ -57,6 +60,7 @@ function readRows(ws) {
     if (n === 1) return;
     const values = new Map(headers.map(h => [h.text, plain(row.getCell(h.col).value)]));
     if ([...values.values()].some(v => v !== null)) rows.push({ n, values });
+    if (rows.length > MAX_ROWS) throw bad(`the file has more than ${MAX_ROWS} rows`, 'bad_file');
   });
   return { headers, rows };
 }
@@ -127,7 +131,7 @@ function convert(type, v) {
   }
 }
 
-async function commit(db, b) {
+async function commit(db, b, { canCreate = true } = {}) {
   if (b.mode !== 'create' && b.mode !== 'upsert') throw bad('mode must be create or upsert');
   if (b.mapping === null || typeof b.mapping !== 'object' || Array.isArray(b.mapping)) throw bad('mapping must be an object');
   const { headers, rows } = readRows(await loadSheet(b));
@@ -223,6 +227,10 @@ async function commit(db, b) {
       }
     }
     if (errors.length) throw httpError(400, 'import_errors', `${errors.length} problems in the file; nothing was imported`, { errors });
+    if (!canCreate && (out.new_fields.length || out.new_sites.length || out.new_list_values.length)) {
+      const { created, updated, ...needs } = out; // a supervisor may not add fields, sites or list values: a manager adds them first
+      throw httpError(400, 'needs_manager', 'A manager must add these fields, sites and list values first; nothing was imported', { needs });
+    }
     return out;
   });
 }

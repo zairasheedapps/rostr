@@ -1,16 +1,16 @@
 'use strict';
 require('./warn'); // first, so node:sqlite's experimental warning is filtered
 const http = require('node:http');
-const { open } = require('./db');
+const { createApp } = require('./app');
 const { createHandler } = require('./api');
 
-// Listens on 127.0.0.1 only. port 0 = random (tests).
-function start({ port = Number(process.env.PORT) || 8765, dir } = {}) {
-  const db = open(dir);
-  const server = http.createServer(createHandler(db, () => server.address().port));
+// Listens on 127.0.0.1 only. port 0 = random (tests). mode: 'local' (default) or 'hosted', else ROSTR_MODE.
+function start({ port = Number(process.env.PORT) || 8765, dir = require('./db').dataDir(), mode } = {}) {
+  const app = createApp({ dir, mode });
+  const server = http.createServer(createHandler(app.getDb, () => server.address().port, app));
   return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => resolve({ server, db, port: server.address().port }));
+    server.once('error', (e) => { app.close(); reject(e); });
+    server.listen(port, '127.0.0.1', () => resolve({ server, app, port: server.address().port }));
   });
 }
 

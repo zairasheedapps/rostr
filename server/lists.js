@@ -1,7 +1,7 @@
 'use strict';
 // Pick lists (positions, shifts, vendors) and the statuses table.
 const { LISTS, GROUPS } = require('./entities');
-const { httpError, keyFromLabel, KEY_RE } = require('./validate');
+const { httpError, keyFromLabel, KEY_RE, checkLimit } = require('./validate');
 const { tx } = require('./db');
 
 const bad = (msg) => httpError(400, 'invalid_value', msg);
@@ -55,6 +55,7 @@ function listValues(db, list, includeArchived) {
 function addValue(db, list, b) {
   target(list);
   const value = cleanText(b.value, 'value');
+  checkLimit(db, 'list_values', 'SELECT COUNT(*) AS n FROM lists WHERE list = ?', list);
   const meta = b.meta === undefined ? '{}' : cleanMeta(list, b.meta);
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM lists WHERE list = ?').get(list).n;
   const r = guard(() => db.prepare('INSERT INTO lists (list, value, sort, meta) VALUES (?, ?, ?, ?)').run(list, value, sort, meta));

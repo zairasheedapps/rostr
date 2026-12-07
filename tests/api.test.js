@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 const { start } = require('../server/main');
 const { call } = h;
 
-let srv, db, port;
-before(async () => { ({ server: srv, db, port } = await start({ port: 0, dir: h.newDir() })); });
-after(() => { srv.closeAllConnections(); srv.close(); db.close(); h.cleanup(); });
+let srv, app, db, port;
+before(async () => { ({ server: srv, app, port } = await start({ port: 0, dir: h.newDir() })); db = app.db; await h.setup(port); });
+after(() => { srv.closeAllConnections(); srv.close(); app.close(); h.cleanup(); });
 
 const req = (m, u, b, hd) => call(port, m, u, b, hd);
 

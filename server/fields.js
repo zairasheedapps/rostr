@@ -1,6 +1,6 @@
 'use strict';
 const { ENTITIES, reserved } = require('./entities');
-const { TYPES, httpError, checkValue, keyFromLabel } = require('./validate');
+const { TYPES, httpError, checkValue, keyFromLabel, checkLimit } = require('./validate');
 const { tx } = require('./db');
 
 const bad = (msg, code = 'invalid_field') => httpError(400, code, msg);
@@ -57,6 +57,7 @@ function uniqueKey(db, entity, label) {
 
 function create(db, entity, b) {
   const label = cleanText(b.label, 'label', 100);
+  checkLimit(db, 'fields', 'SELECT COUNT(*) AS n FROM fields WHERE entity = ?', entity);
   if (!TYPES.includes(b.type)) throw bad('unknown type');
   const options = b.type === 'select' ? cleanOptions(b.options) : null;
   const key = uniqueKey(db, entity, label);

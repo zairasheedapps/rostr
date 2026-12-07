@@ -2,7 +2,7 @@
 // Generic CRUD, search and filter for every entity in entities.js.
 const { ENTITIES } = require('./entities');
 const fields = require('./fields');
-const { checkValue, httpError } = require('./validate');
+const { checkValue, httpError, checkLimit } = require('./validate');
 const { tx } = require('./db');
 const { today } = require('./dates');
 const events = require('./events');
@@ -95,11 +95,18 @@ function replacementRules(row, cols) {
   if (id === null && type !== null) throw bad('replacement_type needs replaces_id');
 }
 
+// Workers and sites are capped per workspace (live rows only).
+function limitFor(db, entity) {
+  if (entity === 'worker') checkLimit(db, 'workers', 'SELECT COUNT(*) AS n FROM workers WHERE deleted_at IS NULL');
+  if (entity === 'site') checkLimit(db, 'sites', 'SELECT COUNT(*) AS n FROM sites WHERE deleted_at IS NULL');
+}
+
 function create(db, entity, input) {
   const E = ENTITIES[entity];
   const isW = entity === 'worker';
   const { body, ev } = isW ? events.splitBody(input) : { body: input };
   return tx(db, () => {
+    limitFor(db, entity);
     const cols = coreFromBody(db, entity, body, true);
     if (isW) replacementRules(null, cols);
     const custom = customValues(db, entity, body.custom, true);
@@ -151,6 +158,7 @@ function remove(db, entity, id) {
 function restore(db, entity, id) {
   return tx(db, () => {
     const row = getRow(db, entity, id, true);
+    if (row.deleted_at) limitFor(db, entity);
     write(() => db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = NULL, updated_at = ? WHERE id = ?`).run(now(), row.id));
     if (entity === 'worker') events.add(db, row.id, 'restored', null, null, today(), null);
     return get(db, entity, row.id);

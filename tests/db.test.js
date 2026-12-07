@@ -13,8 +13,8 @@ test('1. migrations run twice; data persists after reopening', () => {
   db.close();
   db = open(dir);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sites').get().n, 1);
-  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 2);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 2);
+  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 3);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 3);
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
   assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout, 5000);
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
@@ -36,7 +36,7 @@ test('12. seed: built-in fields and statuses exist once after two starts', () =>
   db.close();
 });
 
-test('migration 2 on a phase 1 database keeps the data and adds the new parts', () => {
+test('migrations 2 and 3 on a phase 1 database keeps the data and adds the new parts', () => {
   const { DatabaseSync } = require('node:sqlite');
   const { MIGRATIONS } = require('../server/db');
   const path = require('node:path');
@@ -53,7 +53,7 @@ test('migration 2 on a phase 1 database keeps the data and adds the new parts', 
   old.close();
 
   const db = open(dir);
-  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 2);
+  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 3);
   const w = db.prepare('SELECT * FROM workers').get();
   assert.deepEqual([w.staff_id, w.status, w.site_id, w.position, w.replaces_id, w.no_replacement_needed], ['A1', 'on_leave', 1, 'Welder', null, 0]);
   assert.equal(db.prepare("SELECT meta FROM lists WHERE value = 'Day'").get().meta, '{}');
@@ -63,7 +63,7 @@ test('migration 2 on a phase 1 database keeps the data and adds the new parts', 
   db.close();
   const again = open(dir); // reopening runs nothing twice
   assert.equal(again.prepare("SELECT COUNT(*) n FROM lists WHERE list = 'leave_types'").get().n, 5);
-  assert.equal(again.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 2);
+  assert.equal(again.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 3);
   again.close();
 });
 

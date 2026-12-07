@@ -38,11 +38,37 @@ function call(port, method, url, body, headers = {}) {
     const req = http.request({ host: '127.0.0.1', port, method, path: url, headers: h, agent: false }, (res) => {
       let text = '';
       res.on('data', c => (text += c));
-      res.on('end', () => resolve({ status: res.statusCode, json: text ? JSON.parse(text) : null }));
+      res.on('end', () => resolve({ status: res.statusCode, json: text ? JSON.parse(text) : null, headers: res.headers }));
     });
     req.on('error', reject);
     req.end(data);
   });
 }
 
-module.exports = { newDir, newDb, cleanup, throwsHttp, call, root };
+const ADMIN = { username: 'admin', full_name: 'Admin User', password: 'correct horse battery' };
+// The only way tests reach a working state: POST /api/setup (lock off, local mode), or pass { lock: true } and log in.
+async function setup(port, extra = {}) {
+  const r = await call(port, 'POST', '/api/setup', { company_name: 'Acme', weekly_off_days: [], admin: ADMIN, lock: false, ...extra });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  return r.json;
+}
+
+// Logs in and returns the request headers that carry the session cookie.
+async function login(port, username = ADMIN.username, password = ADMIN.password) {
+  const r = await call(port, 'POST', '/api/login', { username, password });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  return { cookie: r.headers['set-cookie'][0].split(';')[0] };
+}
+
+// A GET that returns the body as a Buffer (downloads).
+function raw(port, url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: url, headers, agent: false }, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    }).on('error', reject);
+  });
+}
+
+module.exports = { login, raw, ADMIN, setup, newDir, newDb, cleanup, throwsHttp, call, root };
