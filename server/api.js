@@ -18,6 +18,8 @@ const importer = require('./import');
 const auth = require('./auth');
 const backup = require('./backup');
 const workspace = require('./workspace');
+const views = require('./views');
+const bulk = require('./bulk');
 
 const BODY_LIMIT = 1024 * 1024;
 const IMPORT_LIMIT = 14 * 1024 * 1024; // a 10 MB xlsx is about 13.4 MB as base64 JSON
@@ -100,6 +102,15 @@ for (const w of ['employees', 'employee']) {
     return [200, events.list(c.db, Number(c.p.id))];
   });
 }
+
+on('POST', '/api/employees/bulk', 'write', c => [200, bulk.update(c.db, c.user.id, c.body)]);
+on('POST', '/api/employees/bulk/undo', 'write', c => [200, bulk.undo(c.db, c.user.id, c.body)]);
+
+// Saved views belong to the signed-in user; every role may keep its own.
+on('GET', '/api/views', 'any', c => [200, views.list(c.db, c.user.id, c.q)]);
+on('POST', '/api/views', 'any', c => [201, views.create(c.db, c.user.id, c.body)]);
+on('PATCH', '/api/views/:id', 'any', c => [200, views.update(c.db, c.user.id, c.p.id, c.body)]);
+on('DELETE', '/api/views/:id', 'any', c => [200, views.remove(c.db, c.user.id, c.p.id)]);
 
 on('GET', '/api/leaves/returning', 'any', c => [200, leaves.returningSoon(c.db, c.q)]);
 on('GET', '/api/leaves', 'any', c => [200, leaves.list(c.db, c.q)]);

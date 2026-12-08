@@ -242,7 +242,14 @@ function list(db, entity, qs) {
   const rows = db.prepare(`SELECT * FROM ${t} ${where} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
     .all(...params, ...order.slice(1), size, (page - 1) * size);
   const keys = qs.get('includeArchived') === '1' ? null : activeKeys(db, entity);
-  return { items: rows.map(r => shape(entity, r, keys)), total };
+  const items = rows.map(r => shape(entity, r, keys));
+  if (entity === 'employee' && items.length) {
+    // status_since for the page in one query (the same rule as working.extras, which runs per record)
+    const last = new Map(db.prepare(`SELECT employee_id, MAX(effective_date) AS d FROM events
+      WHERE type = 'status' AND employee_id IN (${marks(items.length)}) GROUP BY employee_id`).all(...items.map(i => i.id)).map(r => [r.employee_id, r.d]));
+    for (const i of items) i.status_since = last.get(i.id) || i.joining_date || i.created_at.slice(0, 10);
+  }
+  return { items, total };
 }
 
 module.exports = { create, update, get, remove, restore, list };

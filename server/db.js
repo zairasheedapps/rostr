@@ -91,6 +91,12 @@ CREATE INDEX leaves_employee ON leaves(employee_id, from_date, to_date);
 DROP INDEX events_worker;
 CREATE INDEX events_employee ON events(employee_id);
 UPDATE fields SET entity = 'employee' WHERE entity = 'worker';
+`, `
+-- 5: saved views on a list screen, one set per user. query = the screen's own JSON state (search, filters, columns).
+CREATE TABLE saved_views (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, entity TEXT NOT NULL,
+  name TEXT NOT NULL, query TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (user_id, entity, name));
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.

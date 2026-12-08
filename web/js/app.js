@@ -211,7 +211,7 @@ function showRecover(company) {
 
 // ---------------- shell: header, tabs, router ----------------
 
-// Each screen arrives in a later step of phase 4; until then the route shows what is coming.
+// Screens without a file in web/screens/ yet show which step of phase 4 builds them.
 const ROUTES = [
   { path: 'dashboard', icon: '📊', label: 'Dashboard', step: '4c' },
   { path: 'employees', icon: '👥', label: 'Employees', step: '4b' },
@@ -246,6 +246,8 @@ function route() {
     t.classList.toggle('active', on);
     if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   }
+  const screen = window.Screens && window.Screens[r.path];
+  if (screen) return screen.show($('#contentArea')); // web/screens/<path>.js draws itself from the API
   $('#contentArea').innerHTML = `<div class="page-head"><div><h2>${r.icon} ${r.label}</h2><p>${esc(me.company_name || '')}</p></div></div>
     <div class="card stub"><div class="stub-icon" aria-hidden="true">${r.icon}</div><div class="t">${r.label} is on its way</div>
     <div class="s">This screen is built in step ${r.step}.</div></div>`;
