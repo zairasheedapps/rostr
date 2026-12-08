@@ -16,7 +16,7 @@ function build(db) {
   const A = records.create(db, 'site', { name: 'Alpha' }).id;
   const B = records.create(db, 'site', { name: 'Beta' }).id;
   const W = {};
-  const mk = (n, x) => { W[n] = records.create(db, 'worker', { staff_id: 'W' + n, name: 'Worker ' + n, ...x }).id; };
+  const mk = (n, x) => { W[n] = records.create(db, 'employee', { staff_id: 'W' + n, name: 'Employee ' + n, ...x }).id; };
   const AW = { site_id: A, position: 'Welder' }, AR = { site_id: A, position: 'Rigger' };
   const BW = { site_id: B, position: 'Welder' }, BR = { site_id: B, position: 'Rigger' };
   mk(1, { ...AW, joining_date: '2026-01-01', vendor: 'V1', shift: 'Day' });
@@ -36,19 +36,19 @@ function build(db) {
   mk(15, { ...BR, status: 'training', joining_date: '2026-03-10' });
   mk(16, {});
   mk(17, { ...AR, last_working_date: '2026-02-20' });
-  records.update(db, 'worker', W[17], { status: 'resigned', effective_date: '2026-02-20' });
+  records.update(db, 'employee', W[17], { status: 'resigned', effective_date: '2026-02-20' });
   mk(18, { ...AR, status: 'resigned', last_working_date: '2026-02-10' });
   mk(19, {});
-  records.update(db, 'worker', W[19], { status: 'resigned', effective_date: '2026-03-05' });
+  records.update(db, 'employee', W[19], { status: 'resigned', effective_date: '2026-03-05' });
 
-  const L = (w, type, from, to) => leaves.create(db, { worker_id: W[w], type, from_date: from, to_date: to });
+  const L = (w, type, from, to) => leaves.create(db, { employee_id: W[w], type, from_date: from, to_date: to });
   L(2, 'Sick', '2026-03-09', '2026-03-11');
   L(14, 'Annual', '2026-03-10', '2026-03-10');
   leaves.setStatus(db, L(1, 'Annual', '2026-03-12', '2026-03-12').id, 'cancelled');
   L(8, 'Annual', '2026-03-18', '2026-03-20');
   L(9, 'Annual', '2026-03-05', '2026-03-09');
 
-  const att = db.prepare("INSERT INTO attendance (worker_id, date, status, source, created_at, updated_at) VALUES (?, ?, ?, 'daily_log', 'x', 'x')");
+  const att = db.prepare("INSERT INTO attendance (employee_id, date, status, source, created_at, updated_at) VALUES (?, ?, ?, 'daily_log', 'x', 'x')");
   for (const [w, d, s] of [[1, '2026-03-10', 'present'], [5, '2026-03-10', 'present'], [7, '2026-03-10', 'absent'], [8, '2026-03-10', 'present'],
     [10, '2026-03-10', 'absent'], [2, '2026-03-10', 'present'], [1, '2026-03-09', 'present'], [1, '2026-03-05', 'present'],
     [7, '2026-03-09', 'absent'], [8, '2026-02-08', 'present'], [8, '2026-02-07', 'absent'], [10, '2026-03-09', 'present']]) att.run(W[w], d, s);

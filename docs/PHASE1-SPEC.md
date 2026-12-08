@@ -32,7 +32,7 @@ app/
     entities.js  core field definitions per entity (code, fixed)
     fields.js    custom field definitions: list, create, update, archive, restore, reorder
     validate.js  value checks per type
-    records.js   generic CRUD, search and filter for workers and sites
+    records.js   generic CRUD, search and filter for employees and sites
     lists.js     pick lists: positions, shifts, vendors
     api.js       http routes and JSON in/out
   tests/         node:test files (run: node --test tests/)
@@ -41,7 +41,7 @@ app/
 
 ## Entities (v1)
 
-- **worker**
+- **employee**
 - **site**
 
 The code has an entity map, so adding `vendor` later is one entry.
@@ -53,15 +53,15 @@ relabelled through `labels` overrides in `settings`.
 
 | entity | key | type | required | notes |
 |---|---|---|---|---|
-| worker | `staff_id` | text | yes | unique |
-| worker | `name` | text | yes | |
-| worker | `status` | list:statuses | yes | default `active`; see Statuses |
-| worker | `site_id` | reference to site | no | `ON DELETE RESTRICT`: deleting a site that still has workers answers 409 with the count |
-| worker | `position` | list:positions | no | |
-| worker | `shift` | list:shifts | no | |
-| worker | `vendor` | list:vendors | no | |
-| worker | `joining_date` | date | no | |
-| worker | `last_working_date` | date | no | |
+| employee | `staff_id` | text | yes | unique |
+| employee | `name` | text | yes | |
+| employee | `status` | list:statuses | yes | default `active`; see Statuses |
+| employee | `site_id` | reference to site | no | `ON DELETE RESTRICT`: deleting a site that still has employees answers 409 with the count |
+| employee | `position` | list:positions | no | |
+| employee | `shift` | list:shifts | no | |
+| employee | `vendor` | list:vendors | no | |
+| employee | `joining_date` | date | no | |
+| employee | `last_working_date` | date | no | |
 | site | `name` | text | yes | unique |
 | site | `active` | yesno | yes | default true |
 
@@ -142,7 +142,7 @@ number of records that fail.
 
 **Reorder:** takes an array of field ids and sets `sort`.
 
-**Built-in optional fields,** seeded once for worker, with `builtin = 1`. They can be renamed, edited and archived
+**Built-in optional fields,** seeded once for employee, with `builtin = 1`. They can be renamed, edited and archived
 like any other field.
 
 | key | label | type |
@@ -189,7 +189,7 @@ The `education` options are: None, School, Diploma, Bachelor, Master, Other.
 Table `lists`: `id`, `list` (positions | shifts | vendors), `value`, `sort`, `archived_at`.
 
 - Uniqueness is on `(list, value)`.
-- **Rename** rewrites the worker column in the same transaction.
+- **Rename** rewrites the employee column in the same transaction.
 - **Archive** hides the value from pickers but keeps it on records.
 
 ## Schema endpoint
@@ -222,7 +222,7 @@ DELETE /api/:entity/:id
 GET    /api/statuses | POST /api/statuses | PATCH /api/statuses/:id | POST /api/statuses/:id/archive | /restore
 GET    /api/lists/:list
 POST   /api/lists/:list                    {value}
-PATCH  /api/lists/:list/:id                {value?}   (a rename cascades to workers)
+PATCH  /api/lists/:list/:id                {value?}   (a rename cascades to employees)
 POST   /api/lists/:list/:id/archive | /restore
 ```
 
@@ -247,8 +247,8 @@ POST   /api/lists/:list/:id/archive | /restore
    - a partial update keeps the other keys
    - a new required field doesn't block updating an old record
    - delete hides the record and restore brings it back with the same id
-   - a deleted worker's `staff_id` can be reused
-   - deleting a site that has workers answers 409
+   - a deleted employee's `staff_id` can be reused
+   - deleting a site that has employees answers 409
 9. Filters:
    - core and custom exact matches
    - `q` across custom fields with `show_filter`
@@ -256,7 +256,7 @@ POST   /api/lists/:list/:id/archive | /restore
    - `LIKE` wildcards are escaped
    - number and yes/no filters match (`f.age=5`, `f.has_licence=true`)
    - a bad `sort` or `dir` answers 400
-10. A list rename cascades to workers. An archived list value stays on its records.
+10. A list rename cascades to employees. An archived list value stays on its records.
 11. API smoke test: start the server on a random port, run one request per route, check the status codes.
 12. Seed: the built-in fields and statuses exist once after two starts.
 13. Request guard:

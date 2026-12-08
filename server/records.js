@@ -46,7 +46,7 @@ function coreValue(db, d, v) {
   }
   if (v === null) { if (d.required) throw bad(`${d.label} is required`); return null; }
   let found;
-  if (d.type === 'ref' && d.ref === 'worker') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM workers WHERE id = ?').get(v); // may be deleted or offboarded
+  if (d.type === 'ref' && d.ref === 'employee') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM employees WHERE id = ?').get(v); // may be deleted or offboarded
   else if (d.type === 'ref') found = Number.isInteger(v) && db.prepare('SELECT 1 FROM sites WHERE id = ? AND deleted_at IS NULL').get(v);
   else if (d.list === 'statuses') found = typeof v === 'string' && db.prepare('SELECT 1 FROM statuses WHERE value = ?').get(v);
   else found = typeof v === 'string' && db.prepare('SELECT 1 FROM lists WHERE list = ? AND value = ?').get(d.list, v);
@@ -90,20 +90,20 @@ function replacementRules(row, cols) {
   if (cols.replaces_id === null && !('replacement_type' in cols)) cols.replacement_type = null;
   const id = 'replaces_id' in cols ? cols.replaces_id : (row ? row.replaces_id : null);
   const type = 'replacement_type' in cols ? cols.replacement_type : (row ? row.replacement_type : null);
-  if (id !== null && row && id === row.id) throw bad('A worker cannot replace itself');
+  if (id !== null && row && id === row.id) throw bad('An employee cannot replace themselves');
   if (id !== null && type === null) throw bad('replacement_type is required with replaces_id');
   if (id === null && type !== null) throw bad('replacement_type needs replaces_id');
 }
 
-// Workers and sites are capped per workspace (live rows only).
+// Employees and sites are capped per workspace (live rows only).
 function limitFor(db, entity) {
-  if (entity === 'worker') checkLimit(db, 'workers', 'SELECT COUNT(*) AS n FROM workers WHERE deleted_at IS NULL');
+  if (entity === 'employee') checkLimit(db, 'employees', 'SELECT COUNT(*) AS n FROM employees WHERE deleted_at IS NULL');
   if (entity === 'site') checkLimit(db, 'sites', 'SELECT COUNT(*) AS n FROM sites WHERE deleted_at IS NULL');
 }
 
 function create(db, entity, input) {
   const E = ENTITIES[entity];
-  const isW = entity === 'worker';
+  const isW = entity === 'employee';
   const { body, ev } = isW ? events.splitBody(input) : { body: input };
   return tx(db, () => {
     limitFor(db, entity);
@@ -122,7 +122,7 @@ function create(db, entity, input) {
 
 function update(db, entity, id, input) {
   const E = ENTITIES[entity];
-  const isW = entity === 'worker';
+  const isW = entity === 'employee';
   const { body, ev } = isW ? events.splitBody(input) : { body: input };
   return tx(db, () => {
     const row = getRow(db, entity, id);
@@ -139,18 +139,18 @@ function update(db, entity, id, input) {
 
 function get(db, entity, id, { includeArchived = false, includeDeleted = false } = {}) {
   const out = shape(entity, getRow(db, entity, id, includeDeleted), includeArchived ? null : activeKeys(db, entity));
-  return entity === 'worker' ? Object.assign(out, working.extras(db, out)) : out;
+  return entity === 'employee' ? Object.assign(out, working.extras(db, out)) : out;
 }
 
 function remove(db, entity, id) {
   return tx(db, () => {
     const row = getRow(db, entity, id);
     if (entity === 'site') {
-      const n = db.prepare('SELECT COUNT(*) AS n FROM workers WHERE site_id = ? AND deleted_at IS NULL').get(row.id).n;
-      if (n) throw httpError(409, 'site_in_use', `${n} workers still belong to this site`, { count: n });
+      const n = db.prepare('SELECT COUNT(*) AS n FROM employees WHERE site_id = ? AND deleted_at IS NULL').get(row.id).n;
+      if (n) throw httpError(409, 'site_in_use', `${n} employees still belong to this site`, { count: n });
     }
     db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = ?, updated_at = ? WHERE id = ?`).run(now(), now(), row.id);
-    if (entity === 'worker') events.add(db, row.id, 'deleted', null, null, today(), null);
+    if (entity === 'employee') events.add(db, row.id, 'deleted', null, null, today(), null);
     return { ok: true };
   });
 }
@@ -160,7 +160,7 @@ function restore(db, entity, id) {
     const row = getRow(db, entity, id, true);
     if (row.deleted_at) limitFor(db, entity);
     write(() => db.prepare(`UPDATE ${ENTITIES[entity].table} SET deleted_at = NULL, updated_at = ? WHERE id = ?`).run(now(), row.id));
-    if (entity === 'worker') events.add(db, row.id, 'restored', null, null, today(), null);
+    if (entity === 'employee') events.add(db, row.id, 'restored', null, null, today(), null);
     return get(db, entity, row.id);
   });
 }

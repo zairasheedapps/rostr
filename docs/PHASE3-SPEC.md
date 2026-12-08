@@ -40,7 +40,7 @@ The phase is built in two runs:
 | Action | manager | supervisor | viewer |
 |---|---|---|---|
 | Read everything except users and backups | yes | yes | yes |
-| Workers, leave, daily log, attendance: write | yes | yes | no |
+| Employees, leave, daily log, attendance: write | yes | yes | no |
 | Import, exports | yes | yes | exports only |
 | Fields, lists, statuses, sites, requirements, calendar, settings | yes | no | no |
 | Users, backups, recovery code, workspace export/delete | yes | no | no |
@@ -142,7 +142,7 @@ The phase is built in two runs:
 
 ## 6. Limits
 
-- **Records per workspace:** workers at most 5,000, custom fields per entity at most 100, sites at most 500, and list
+- **Records per workspace:** employees at most 5,000, custom fields per entity at most 100, sites at most 500, and list
   values at most 500 per list. Going over answers 409 `limit_reached` with the limit.
 - **xlsx import guard,** run before exceljs reads the file. The sizes written in a zip are set by whoever made the
   file, so don't trust them: inflate the entries yourself to measure.
@@ -161,7 +161,7 @@ The phase is built in two runs:
 
 - `GET /api/workspace/export` (manager) downloads `rostr-export-YYYY-MM-DD.zip` containing:
   - the database, made with `VACUUM INTO` a temp file
-  - `workers.xlsx`, using the phase 2 export
+  - `employees.xlsx`, using the phase 2 export
   - `README.txt`, saying what the files are
 
   Before zipping, delete the `sessions` rows and the recovery-code hash from the temp copy.
@@ -243,7 +243,7 @@ and 2 tests are updated to do the same.
   - a restore with an open WAL brings back the backup's data exactly
   - a backup from a newer schema is refused
 - **Limits:**
-  - a worker over the limit gives 409
+  - an employee over the limit gives 409
   - the zip guard refuses an entry whose header claims to be small but inflates past the cap, too many entries,
     ZIP64 and a malformed directory, and accepts a normal xlsx
   - a supervisor import with a new field, site or list value gives 400 `needs_manager`
@@ -259,7 +259,7 @@ and 2 tests are updated to do the same.
 - **Signup:** invite mode refuses a missing or used code, and the slug rules are checked.
 - **Isolation:**
   - a session from workspace A gets 401 on workspace B
-  - the same worker id in A and B returns different data
+  - the same employee id in A and B returns different data
   - the cookie path is per workspace
 - **Database cache:** opening 51 workspaces closes the least recently used, and it still works when reopened.
 - **Delete:** delete blocks login, restore before purge works, and purge removes the folder.

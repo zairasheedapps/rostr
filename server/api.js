@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const { ENTITIES } = require('./entities');
 const fields = require('./fields');
 const records = require('./records');
@@ -25,7 +27,7 @@ const WRITES = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 // Role table: the only place roles are checked. Each route names who may call it.
 //   public: no login (setup, login, logout, me, recover)   any: every signed-in user, reads and exports
 //   write: manager and supervisor                           manager: manager only
-// A role can also be a function of the request, for the generic /api/:entity routes (sites are manager-only, workers are not).
+// A role can also be a function of the request, for the generic /api/:entity routes (sites are manager-only, employees are not).
 const ALLOWED = { any: ['manager', 'supervisor', 'viewer'], write: ['manager', 'supervisor'], manager: ['manager'] };
 
 const routes = [];
@@ -34,13 +36,13 @@ function on(method, pattern, role, fn, limit = BODY_LIMIT) {
   routes.push({ method, names, role, re: new RegExp('^' + pattern.replace(/:\w+/g, '([^/]+)') + '$'), fn, limit });
 }
 
-// URL entity: singular (worker) or plural (workers).
+// URL entity: singular (employee) or plural (employees).
 function entity(name) {
   for (const n of [name, name.replace(/s$/, '')]) if (Object.hasOwn(ENTITIES, n)) return n;
   throw httpError(404, 'not_found', 'Unknown entity');
 }
 const flag = (c, name) => c.q.get(name) === '1';
-const entityRole = (c) => (c.p.entity.replace(/s$/, '') === 'worker' ? 'write' : 'manager'); // decided before the entity is looked up
+const entityRole = (c) => (c.p.entity.replace(/s$/, '') === 'employee' ? 'write' : 'manager'); // decided before the entity is looked up
 
 on('GET', '/api/setup', 'public', c => [200, { needs_setup: auth.needsSetup(c.db), mode: c.mode }]);
 on('POST', '/api/setup', 'public', auth.setup);
@@ -91,10 +93,10 @@ on('POST', '/api/holidays', 'manager', c => [201, calendar.addHoliday(c.db, c.bo
 on('DELETE', '/api/holidays/:id', 'manager', c => [200, calendar.removeHoliday(c.db, c.p.id)]);
 on('GET', '/api/calendar', 'any', c => [200, calendar.range(c.db, c.q)]);
 
-for (const w of ['workers', 'worker']) {
+for (const w of ['employees', 'employee']) {
   on('GET', `/api/${w}/open-slots`, 'any', c => [200, working.openSlots(c.db)]);
   on('GET', `/api/${w}/:id/events`, 'any', c => {
-    records.get(c.db, 'worker', c.p.id, { includeDeleted: true }); // 404 for an unknown worker
+    records.get(c.db, 'employee', c.p.id, { includeDeleted: true }); // 404 for an unknown employee
     return [200, events.list(c.db, Number(c.p.id))];
   });
 }
@@ -109,8 +111,8 @@ on('PATCH', '/api/leaves/:id', 'write', c => [200, leaves.update(c.db, c.p.id, c
 on('GET', '/api/daily-log', 'any', c => [200, attendance.dailyLog(c.db, c.q)]);
 on('POST', '/api/daily-log/match', 'write', c => [200, attendance.match(c.db, c.body)]);
 on('POST', '/api/daily-log', 'write', c => [200, attendance.post(c.db, c.body)]);
-on('PATCH', '/api/attendance/:worker_id/:date', 'write', c => [200, attendance.edit(c.db, c.p.worker_id, c.p.date, c.body)]);
-on('DELETE', '/api/attendance/:worker_id/:date', 'write', c => [200, attendance.remove(c.db, c.p.worker_id, c.p.date)]);
+on('PATCH', '/api/attendance/:employee_id/:date', 'write', c => [200, attendance.edit(c.db, c.p.employee_id, c.p.date, c.body)]);
+on('DELETE', '/api/attendance/:employee_id/:date', 'write', c => [200, attendance.remove(c.db, c.p.employee_id, c.p.date)]);
 
 on('GET', '/api/requirements', 'any', c => [200, manpower.listRequirements(c.db, c.q)]);
 on('POST', '/api/requirements', 'manager', c => [201, manpower.upsertRequirement(c.db, c.body)]);
@@ -122,13 +124,13 @@ on('GET', '/api/dashboard', 'any', c => [200, dashboard(c.db, c.q)]);
 
 // An export handler resolves to { name, buffer }; the router sends it as a download.
 const download = (fn) => async c => { const { name, buffer } = await fn(c.db, c.q); return [200, buffer, name, XLSX]; };
-on('GET', '/api/export/workers', 'any', download(exporter.workers));
+on('GET', '/api/export/employees', 'any', download(exporter.employees));
 on('GET', '/api/export/daily', 'any', download(exporter.daily));
 on('GET', '/api/export/month', 'any', download(exporter.month));
 on('GET', '/api/export/manpower', 'any', download(exporter.manpower));
 on('GET', '/api/export/leaves', 'any', download(exporter.leaves));
-on('POST', '/api/import/workers/preview', 'write', async c => [200, await importer.preview(c.db, c.body)], IMPORT_LIMIT);
-on('POST', '/api/import/workers/commit', 'write', async c => [200, await importer.commit(c.db, c.body, { canCreate: c.user.role === 'manager' })], IMPORT_LIMIT);
+on('POST', '/api/import/employees/preview', 'write', async c => [200, await importer.preview(c.db, c.body)], IMPORT_LIMIT);
+on('POST', '/api/import/employees/commit', 'write', async c => [200, await importer.commit(c.db, c.body, { canCreate: c.user.role === 'manager' })], IMPORT_LIMIT);
 
 on('GET', '/api/:entity', 'any', c => [200, records.list(c.db, entity(c.p.entity), c.q)]);
 on('POST', '/api/:entity', entityRole, c => [201, records.create(c.db, entity(c.p.entity), c.body)]);
@@ -167,6 +169,27 @@ function send(res, status, obj, filename, type) {
   res.end(JSON.stringify(obj));
 }
 
+// ---- static files: the page in web/. Public, GET/HEAD only, allowlisted types (nosniff is on, so the type must be right) ----
+const WEB = path.join(__dirname, '..', 'web');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+function serveStatic(req, res, pathname) {
+  let rel;
+  try { rel = decodeURIComponent(pathname); } catch { throw httpError(400, 'bad_path', 'Bad URL encoding'); }
+  if (rel === '/') rel = '/index.html';
+  // NUL and ':' (NTFS streams like file::$DATA) never belong in a page path; '\' is a separator on Windows, so resolve after decoding.
+  if (/[\0:]/.test(rel)) throw httpError(404, 'not_found', 'Not found');
+  const file = path.resolve(WEB, '.' + rel);
+  const type = TYPES[path.extname(file).toLowerCase()];
+  if (!file.startsWith(WEB + path.sep) || !type) throw httpError(404, 'not_found', 'Not found');
+  let body;
+  try { body = fs.readFileSync(file); } catch { throw httpError(404, 'not_found', 'Not found'); } // missing file or a directory
+  res.writeHead(200, { 'content-type': type, 'content-length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 // The client address is the socket's. Behind the local nginx (hosted) it is the last X-Forwarded-For entry.
 function clientIp(req, mode) {
   const ip = req.socket.remoteAddress || '';
@@ -191,6 +214,8 @@ function createHandler(getDb, getPort, app) {
       if (write && origin !== undefined && !hosts.some(h => origin === 'http://' + h)) throw httpError(403, 'forbidden_origin', 'Origin not allowed');
 
       const url = new URL(req.url, 'http://127.0.0.1');
+      const isApi = url.pathname === '/api' || url.pathname.startsWith('/api/');
+      if (!isApi && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, url.pathname);
       let hit = null;
       for (const r of routes) {
         const m = r.method === req.method && r.re.exec(url.pathname);

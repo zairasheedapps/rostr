@@ -1,5 +1,5 @@
 'use strict';
-// Worker import from xlsx, in two steps: preview (suggest a mapping, store nothing) and commit (one transaction).
+// Employee import from xlsx, in two steps: preview (suggest a mapping, store nothing) and commit (one transaction).
 const ExcelJS = require('exceljs');
 const { httpError, TYPES } = require('./validate');
 const { tx } = require('./db');
@@ -81,7 +81,7 @@ function guessType(values) {
 
 // Core fields (those that round-trip) and active custom fields, with the labels the user sees.
 function targets(db) {
-  const schema = fields.schema(db, 'worker');
+  const schema = fields.schema(db, 'employee');
   return [
     ...XLSX_CORE.map(k => { const d = schema.core.find(x => x.key === k); return { action: 'core', key: k, label: d.label }; }),
     ...schema.custom.map(f => ({ action: 'custom', key: f.key, label: f.label })),
@@ -168,12 +168,12 @@ async function commit(db, b, { canCreate = true } = {}) {
       if (m.type === 'select') {
         spec.options = m.options ?? [...new Set(rows.map(r => r.values.get(m.header)).filter(v => v !== null).map(asText))];
       }
-      const f = fields.create(db, 'worker', spec);
+      const f = fields.create(db, 'employee', spec);
       Object.assign(m, { action: 'custom', key: f.key, label: f.label });
       out.new_fields.push({ key: f.key, label: f.label, type: f.type });
     }
 
-    const typeOf = new Map([...fields.schema(db, 'worker').core, ...fields.schema(db, 'worker').custom].map(d => [d.key, d.type]));
+    const typeOf = new Map([...fields.schema(db, 'employee').core, ...fields.schema(db, 'employee').custom].map(d => [d.key, d.type]));
     const statuses = db.prepare('SELECT value, label FROM statuses').all();
     const sites = new Map(db.prepare('SELECT id, name FROM sites WHERE deleted_at IS NULL').all().map(s => [s.name.toLowerCase(), s.id]));
     const listCache = new Map(); // list -> Map(lowercase value -> value)
@@ -218,8 +218,8 @@ async function commit(db, b, { canCreate = true } = {}) {
         const sid = body.staff_id;
         try {
           const existing = b.mode === 'upsert' && sid !== undefined &&
-            db.prepare('SELECT id FROM workers WHERE staff_id = ? AND deleted_at IS NULL').get(sid);
-          if (existing) { records.update(db, 'worker', existing.id, body); out.updated++; } else { records.create(db, 'worker', body); out.created++; }
+            db.prepare('SELECT id FROM employees WHERE staff_id = ? AND deleted_at IS NULL').get(sid);
+          if (existing) { records.update(db, 'employee', existing.id, body); out.updated++; } else { records.create(db, 'employee', body); out.created++; }
         } catch (e) {
           if (!e.status) throw e;
           fail(e.code === 'duplicate' ? staff : (maps.find(m => e.message.startsWith(m.label ?? m.header))?.header ?? null), e.message);

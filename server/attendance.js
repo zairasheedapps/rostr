@@ -18,26 +18,26 @@ function cleanRemark(v) {
   return v;
 }
 
-const getRec = (db, workerId, D) => db.prepare('SELECT * FROM attendance WHERE worker_id = ? AND date = ?').get(workerId, D);
+const getRec = (db, employeeId, D) => db.prepare('SELECT * FROM attendance WHERE employee_id = ? AND date = ?').get(employeeId, D);
 
-// Every worker working on D plus every live worker with a record on D, sorted site, position, name.
+// Every employee working on D plus every live employee with a record on D, sorted site, position, name.
 function rowsFor(db, D) {
   const byId = new Map(workingOn(db, D).map(w => [w.id, w]));
-  const recs = new Map(db.prepare('SELECT * FROM attendance WHERE date = ?').all(D).map(r => [r.worker_id, r]));
-  const extra = db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift FROM workers w
-    JOIN attendance a ON a.worker_id = w.id WHERE a.date = ? AND w.deleted_at IS NULL`).all(D);
+  const recs = new Map(db.prepare('SELECT * FROM attendance WHERE date = ?').all(D).map(r => [r.employee_id, r]));
+  const extra = db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift FROM employees w
+    JOIN attendance a ON a.employee_id = w.id WHERE a.date = ? AND w.deleted_at IS NULL`).all(D);
   for (const w of extra) if (!byId.has(w.id)) byId.set(w.id, w);
   const sites = new Map(db.prepare('SELECT id, name FROM sites').all().map(s => [s.id, s.name]));
   const onLeave = leaves.onLeaveIds(db, D);
   return [...byId.values()].map((w) => {
     const rec = recs.get(w.id);
     return {
-      worker: { id: w.id, staff_id: w.staff_id, name: w.name, site_id: w.site_id, position: w.position, shift: w.shift },
+      employee: { id: w.id, staff_id: w.staff_id, name: w.name, site_id: w.site_id, position: w.position, shift: w.shift },
       state: onLeave.has(w.id) ? 'leave' : rec ? rec.status : 'unmarked',
       status: rec ? rec.status : null, remark: rec ? rec.remark : null, source: rec ? rec.source : null,
       _site: sites.get(w.site_id) || '',
     };
-  }).sort((a, b) => cmp(a._site, b._site) || cmp(a.worker.position || '', b.worker.position || '') || cmp(a.worker.name, b.worker.name))
+  }).sort((a, b) => cmp(a._site, b._site) || cmp(a.employee.position || '', b.employee.position || '') || cmp(a.employee.name, b.employee.name))
     .map(({ _site, ...r }) => r);
 }
 
@@ -48,9 +48,9 @@ function dailyLog(db, qs) {
   return { date: D, off: cal.off(D), ...(h ? { holiday_name: h } : {}), rows: rowsFor(db, D) };
 }
 
-function getWorker(db, id) {
-  const w = Number.isInteger(id) && db.prepare('SELECT * FROM workers WHERE id = ? AND deleted_at IS NULL').get(id);
-  if (!w) throw bad('worker_id: unknown worker');
+function getEmployee(db, id) {
+  const w = Number.isInteger(id) && db.prepare('SELECT * FROM employees WHERE id = ? AND deleted_at IS NULL').get(id);
+  if (!w) throw bad('employee_id: unknown employee');
   return w;
 }
 
@@ -60,28 +60,28 @@ function checkWindow(w, D) {
   if (w.last_working_date && D > w.last_working_date) throw bad('date is after the last working date', 'after_last_working_date');
 }
 
-function save(db, workerId, D, status, remark, source) {
+function save(db, employeeId, D, status, remark, source) {
   const t = now();
-  db.prepare(`INSERT INTO attendance (worker_id, date, status, remark, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(worker_id, date) DO UPDATE SET status = excluded.status, remark = excluded.remark, updated_at = excluded.updated_at`)
-    .run(workerId, D, status, remark, source, t, t);
+  db.prepare(`INSERT INTO attendance (employee_id, date, status, remark, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(employee_id, date) DO UPDATE SET status = excluded.status, remark = excluded.remark, updated_at = excluded.updated_at`)
+    .run(employeeId, D, status, remark, source, t, t);
 }
 
 function post(db, b) {
   const D = day(b.date);
   const list = b.absent === undefined ? [] : b.absent;
   if (!Array.isArray(list)) throw bad('absent must be a list');
-  const absent = new Map(); // a worker listed twice: the last entry wins
+  const absent = new Map(); // an employee listed twice: the last entry wins
   for (const a of list) {
     if (a === null || typeof a !== 'object') throw bad('absent items must be objects');
-    absent.set(a.worker_id, cleanRemark(a.remark));
+    absent.set(a.employee_id, cleanRemark(a.remark));
   }
   return tx(db, () => {
     const onLeave = leaves.onLeaveIds(db, D);
     const counts = { present: 0, absent: 0, leave: 0, unchanged: 0 };
     for (const [wid, remark] of absent) {
-      checkWindow(getWorker(db, wid), D);
-      if (onLeave.has(wid)) { counts.leave++; continue; } // workers on leave are never written to
+      checkWindow(getEmployee(db, wid), D);
+      if (onLeave.has(wid)) { counts.leave++; continue; } // employees on leave are never written to
       save(db, wid, D, 'absent', remark, 'daily_log'); // an existing record keeps its source
       counts.absent++;
     }
@@ -104,25 +104,25 @@ function dateParam(v) {
   return v;
 }
 
-function edit(db, workerId, D, b) {
+function edit(db, employeeId, D, b) {
   dateParam(D);
   if (D > today()) throw bad('date cannot be in the future', 'future_date');
   if (b.status !== 'present' && b.status !== 'absent') throw bad('status must be present or absent');
   const remark = cleanRemark(b.remark);
   return tx(db, () => {
-    const w = getWorker(db, /^\d+$/.test(workerId) ? Number(workerId) : NaN);
+    const w = getEmployee(db, /^\d+$/.test(employeeId) ? Number(employeeId) : NaN);
     checkWindow(w, D);
-    if (leaves.onLeave(db, w.id, D)) throw bad('the worker is on approved leave that day', 'on_leave');
+    if (leaves.onLeave(db, w.id, D)) throw bad('the employee is on approved leave that day', 'on_leave');
     save(db, w.id, D, b.status, remark, 'manual');
     // source is forced to manual on a single edit (the generic upsert keeps an old source)
-    db.prepare("UPDATE attendance SET source = 'manual' WHERE worker_id = ? AND date = ?").run(w.id, D);
+    db.prepare("UPDATE attendance SET source = 'manual' WHERE employee_id = ? AND date = ?").run(w.id, D);
     return getRec(db, w.id, D);
   });
 }
 
-function remove(db, workerId, D) {
+function remove(db, employeeId, D) {
   dateParam(D);
-  const rec = /^\d+$/.test(workerId) && getRec(db, Number(workerId), D);
+  const rec = /^\d+$/.test(employeeId) && getRec(db, Number(employeeId), D);
   if (!rec) throw httpError(404, 'not_found', 'No attendance record');
   db.prepare('DELETE FROM attendance WHERE id = ?').run(rec.id);
   return rec;

@@ -1,5 +1,5 @@
 'use strict';
-// Leave is a dated record, never a worker status. A worker is on leave on D when an approved leave covers D.
+// Leave is a dated record, never an employee status. An employee is on leave on D when an approved leave covers D.
 const { httpError, isDate } = require('./validate');
 const { today, addDays } = require('./dates');
 const { tx } = require('./db');
@@ -26,27 +26,27 @@ function cleanType(db, v) {
   return v;
 }
 
-// Overlap with another approved leave of the same worker; ignores off days on purpose.
-function checkOverlap(db, workerId, from, to, exceptId = 0) {
-  const o = db.prepare("SELECT * FROM leaves WHERE worker_id = ? AND status = 'approved' AND id != ? AND from_date <= ? AND to_date >= ?")
-    .get(workerId, exceptId, to, from);
-  if (o) throw httpError(409, 'leave_overlap', 'Overlaps an approved leave of this worker', { leave: o });
+// Overlap with another approved leave of the same employee; ignores off days on purpose.
+function checkOverlap(db, employeeId, from, to, exceptId = 0) {
+  const o = db.prepare("SELECT * FROM leaves WHERE employee_id = ? AND status = 'approved' AND id != ? AND from_date <= ? AND to_date >= ?")
+    .get(employeeId, exceptId, to, from);
+  if (o) throw httpError(409, 'leave_overlap', 'Overlaps an approved leave of this employee', { leave: o });
 }
 
 const note = (type, reason) => (reason ? `${type}: ${reason}` : type);
 
 function create(db, b) {
   return tx(db, () => {
-    if (!Number.isInteger(b.worker_id) || !db.prepare('SELECT 1 FROM workers WHERE id = ? AND deleted_at IS NULL').get(b.worker_id)) throw bad('worker_id: unknown worker');
+    if (!Number.isInteger(b.employee_id) || !db.prepare('SELECT 1 FROM employees WHERE id = ? AND deleted_at IS NULL').get(b.employee_id)) throw bad('employee_id: unknown employee');
     const type = cleanType(db, b.type);
     const from = date(b.from_date, 'from_date'), to = date(b.to_date, 'to_date');
     if (to < from) throw bad('to_date cannot be before from_date');
     const reason = cleanReason(b.reason);
-    checkOverlap(db, b.worker_id, from, to);
+    checkOverlap(db, b.employee_id, from, to);
     const t = now();
-    const r = db.prepare(`INSERT INTO leaves (worker_id, type, from_date, to_date, reason, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'approved', ?, ?)`).run(b.worker_id, type, from, to, reason, t, t);
-    events.add(db, b.worker_id, 'leave_added', from, to, from, note(type, reason));
+    const r = db.prepare(`INSERT INTO leaves (employee_id, type, from_date, to_date, reason, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'approved', ?, ?)`).run(b.employee_id, type, from, to, reason, t, t);
+    events.add(db, b.employee_id, 'leave_added', from, to, from, note(type, reason));
     return getRow(db, r.lastInsertRowid);
   });
 }
@@ -59,7 +59,7 @@ function update(db, id, b) {
     const to = b.to_date === undefined ? row.to_date : date(b.to_date, 'to_date');
     if (to < from) throw bad('to_date cannot be before from_date');
     const reason = b.reason === undefined ? row.reason : cleanReason(b.reason);
-    if (row.status === 'approved') checkOverlap(db, row.worker_id, from, to, row.id);
+    if (row.status === 'approved') checkOverlap(db, row.employee_id, from, to, row.id);
     db.prepare('UPDATE leaves SET type = ?, from_date = ?, to_date = ?, reason = ?, updated_at = ? WHERE id = ?').run(type, from, to, reason, now(), row.id);
     return getRow(db, row.id);
   });
@@ -69,29 +69,29 @@ function setStatus(db, id, status) {
   return tx(db, () => {
     const row = getRow(db, id);
     if (row.status === status) return row;
-    if (status === 'approved') checkOverlap(db, row.worker_id, row.from_date, row.to_date, row.id);
+    if (status === 'approved') checkOverlap(db, row.employee_id, row.from_date, row.to_date, row.id);
     db.prepare('UPDATE leaves SET status = ?, updated_at = ? WHERE id = ?').run(status, now(), row.id);
     // The event list has no "restored leave" type, so a restore is a new leave_added.
-    if (status === 'cancelled') events.add(db, row.worker_id, 'leave_cancelled', row.from_date, row.to_date, today(), note(row.type, row.reason));
-    else events.add(db, row.worker_id, 'leave_added', row.from_date, row.to_date, row.from_date, 'restored: ' + note(row.type, row.reason));
+    if (status === 'cancelled') events.add(db, row.employee_id, 'leave_cancelled', row.from_date, row.to_date, today(), note(row.type, row.reason));
+    else events.add(db, row.employee_id, 'leave_added', row.from_date, row.to_date, row.from_date, 'restored: ' + note(row.type, row.reason));
     return getRow(db, row.id);
   });
 }
 
-const onLeave = (db, workerId, D) => !!db.prepare(
-  "SELECT 1 FROM leaves WHERE worker_id = ? AND status = 'approved' AND from_date <= ? AND to_date >= ?").get(workerId, D, D);
+const onLeave = (db, employeeId, D) => !!db.prepare(
+  "SELECT 1 FROM leaves WHERE employee_id = ? AND status = 'approved' AND from_date <= ? AND to_date >= ?").get(employeeId, D, D);
 
 const onLeaveIds = (db, D) => new Set(db.prepare(
-  "SELECT DISTINCT worker_id FROM leaves WHERE status = 'approved' AND from_date <= ? AND to_date >= ?").all(D, D).map(r => r.worker_id));
+  "SELECT DISTINCT employee_id FROM leaves WHERE status = 'approved' AND from_date <= ? AND to_date >= ?").all(D, D).map(r => r.employee_id));
 
-const JOIN = 'SELECT l.*, w.name AS worker_name, w.staff_id AS worker_staff_id FROM leaves l JOIN workers w ON w.id = l.worker_id';
+const JOIN = 'SELECT l.*, w.name AS employee_name, w.staff_id AS employee_staff_id FROM leaves l JOIN employees w ON w.id = l.employee_id';
 
 // days / working_days count the part of each leave that falls inside from..to (the whole leave without a range).
 function list(db, qs) {
   const where = [], params = [];
-  if (qs.get('worker_id') !== null) {
-    if (!/^\d+$/.test(qs.get('worker_id'))) throw bad('worker_id must be a number');
-    where.push('l.worker_id = ?'); params.push(Number(qs.get('worker_id')));
+  if (qs.get('employee_id') !== null) {
+    if (!/^\d+$/.test(qs.get('employee_id'))) throw bad('employee_id must be a number');
+    where.push('l.employee_id = ?'); params.push(Number(qs.get('employee_id')));
   }
   const from = qs.get('from'), to = qs.get('to');
   if (from !== null) { date(from, 'from'); where.push('l.to_date >= ?'); params.push(from); }
@@ -112,7 +112,7 @@ function list(db, qs) {
   });
 }
 
-// Approved leaves ending from base to base + days; the worker returns the day after to_date.
+// Approved leaves ending from base to base + days; the employee returns the day after to_date.
 function returning(db, base, days) {
   return db.prepare(`${JOIN} WHERE l.status = 'approved' AND w.deleted_at IS NULL AND l.to_date >= ? AND l.to_date <= ? ORDER BY l.to_date, l.id`)
     .all(base, addDays(base, days)).map(l => ({ ...l, return_date: addDays(l.to_date, 1) }));

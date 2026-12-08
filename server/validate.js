@@ -2,7 +2,7 @@
 const TYPES = ['text', 'longtext', 'number', 'date', 'select', 'yesno', 'phone', 'email', 'file'];
 const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
-const LIMITS = { workers: 5000, fields: 100, sites: 500, list_values: 500 };
+const LIMITS = { employees: 5000, fields: 100, sites: 500, list_values: 500 };
 
 function httpError(status, code, message, extra) {
   return Object.assign(new Error(message), { status, code, extra });

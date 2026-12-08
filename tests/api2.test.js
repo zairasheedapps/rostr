@@ -37,29 +37,29 @@ test('API smoke: every phase 2 route', async () => {
   await ok('POST', '/api/lists/positions', { value: 'Welder' }, 201);
   assert.equal((await ok('GET', '/api/lists/leave_types', undefined, 200)).length, 5);
 
-  // workers with lifecycle
+  // employees with lifecycle
   const site = await ok('POST', '/api/site', { name: 'Yard' }, 201);
-  const w1 = await ok('POST', '/api/worker', { staff_id: 'EMP100', name: 'Ali Hassan', site_id: site.id, position: 'Welder', joining_date: '2026-01-01' }, 201);
+  const w1 = await ok('POST', '/api/employee', { staff_id: 'EMP100', name: 'Ali Hassan', site_id: site.id, position: 'Welder', joining_date: '2026-01-01' }, 201);
   assert.equal(w1.status_since, '2026-01-01');
   assert.deepEqual(w1.replaced_by, []);
-  await ok('PATCH', `/api/worker/${w1.id}`, { status: 'resigned', last_working_date: '2026-03-01', effective_date: '2026-03-01', note: 'left' }, 200);
-  await ok('PATCH', `/api/worker/${w1.id}`, { status: 'active', effective_date: '2026-12-01' }, 400);
-  const ev = await ok('GET', `/api/workers/${w1.id}/events`, undefined, 200);
+  await ok('PATCH', `/api/employee/${w1.id}`, { status: 'resigned', last_working_date: '2026-03-01', effective_date: '2026-03-01', note: 'left' }, 200);
+  await ok('PATCH', `/api/employee/${w1.id}`, { status: 'active', effective_date: '2026-12-01' }, 400);
+  const ev = await ok('GET', `/api/employees/${w1.id}/events`, undefined, 200);
   assert.deepEqual(ev.map(e => e.type), ['status', 'created']);
   assert.equal(ev[0].note, 'left');
-  await ok('GET', '/api/worker/9999/events', undefined, 404);
-  const slots = await ok('GET', '/api/workers/open-slots', undefined, 200);
-  assert.deepEqual(slots.map(s => [s.worker.id, s.days_vacant]), [[w1.id, 9]]);
-  const w2 = await ok('POST', '/api/worker', { staff_id: 'EMP101', name: 'Bilal Khan', site_id: site.id, position: 'Welder', replaces_id: w1.id, replacement_type: 'permanent' }, 201);
-  assert.deepEqual((await ok('GET', `/api/worker/${w1.id}`, undefined, 200)).replaced_by.map(r => r.id), [w2.id]);
-  assert.equal((await ok('GET', '/api/workers/open-slots', undefined, 200)).length, 0);
-  await ok('PATCH', `/api/worker/${w2.id}`, { replaces_id: w2.id }, 400);
+  await ok('GET', '/api/employee/9999/events', undefined, 404);
+  const slots = await ok('GET', '/api/employees/open-slots', undefined, 200);
+  assert.deepEqual(slots.map(s => [s.employee.id, s.days_vacant]), [[w1.id, 9]]);
+  const w2 = await ok('POST', '/api/employee', { staff_id: 'EMP101', name: 'Bilal Khan', site_id: site.id, position: 'Welder', replaces_id: w1.id, replacement_type: 'permanent' }, 201);
+  assert.deepEqual((await ok('GET', `/api/employee/${w1.id}`, undefined, 200)).replaced_by.map(r => r.id), [w2.id]);
+  assert.equal((await ok('GET', '/api/employees/open-slots', undefined, 200)).length, 0);
+  await ok('PATCH', `/api/employee/${w2.id}`, { replaces_id: w2.id }, 400);
 
   // leave
-  const lv = await ok('POST', '/api/leaves', { worker_id: w2.id, type: 'Annual', from_date: '2026-03-10', to_date: '2026-03-12', reason: 'trip' }, 201);
-  const clash = await req('POST', '/api/leaves', { worker_id: w2.id, type: 'Sick', from_date: '2026-03-12', to_date: '2026-03-13' });
+  const lv = await ok('POST', '/api/leaves', { employee_id: w2.id, type: 'Annual', from_date: '2026-03-10', to_date: '2026-03-12', reason: 'trip' }, 201);
+  const clash = await req('POST', '/api/leaves', { employee_id: w2.id, type: 'Sick', from_date: '2026-03-12', to_date: '2026-03-13' });
   assert.deepEqual([clash.status, clash.json.code, clash.json.leave.id], [409, 'leave_overlap', lv.id]);
-  const list = await ok('GET', `/api/leaves?worker_id=${w2.id}&from=2026-03-01&to=2026-03-31&status=approved`, undefined, 200);
+  const list = await ok('GET', `/api/leaves?employee_id=${w2.id}&from=2026-03-01&to=2026-03-31&status=approved`, undefined, 200);
   assert.deepEqual([list.length, list[0].days, list[0].working_days], [1, 3, 3]); // Tue..Thu: no off days (the holiday was deleted, Friday is the weekly day)
   await ok('PATCH', `/api/leaves/${lv.id}`, { reason: 'longer trip' }, 200);
   assert.equal((await ok('GET', '/api/leaves/returning?days=7', undefined, 200)).length, 1);
@@ -70,9 +70,9 @@ test('API smoke: every phase 2 route', async () => {
 
   // daily log
   const log = await ok('GET', '/api/daily-log?date=2026-03-09', undefined, 200);
-  assert.deepEqual(log.rows.map(r => [r.worker.staff_id, r.state]), [['EMP101', 'unmarked']]); // EMP100 left on 03-01
+  assert.deepEqual(log.rows.map(r => [r.employee.staff_id, r.state]), [['EMP101', 'unmarked']]); // EMP100 left on 03-01
   await ok('GET', '/api/daily-log?date=2026-03-11', undefined, 400);
-  const posted = await ok('POST', '/api/daily-log', { date: '2026-03-09', absent: [{ worker_id: w2.id, remark: 'sick' }], present_rest: true }, 200);
+  const posted = await ok('POST', '/api/daily-log', { date: '2026-03-09', absent: [{ employee_id: w2.id, remark: 'sick' }], present_rest: true }, 200);
   assert.deepEqual(posted, { present: 0, absent: 1, leave: 0, unchanged: 0 });
   await ok('PATCH', `/api/attendance/${w2.id}/2026-03-09`, { status: 'present' }, 200);
   await ok('PATCH', `/api/attendance/${w2.id}/2026-03-10`, { status: 'present' }, 400); // on leave

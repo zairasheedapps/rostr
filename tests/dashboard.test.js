@@ -15,7 +15,7 @@ test('dashboard: fixed scenario, every field by hand', () => {
   build(db);
   const d = dashboard(db, qs({}));
   assert.equal(d.date, '2026-03-10');
-  // 19 live workers. Working on D: W1 W2 W5 W7 W8 W10 W13 W14 W15 W16 = 10 (W3 joins tomorrow; W9 inactive; W4/W6/W11/W12/W17/W18/W19 have left).
+  // 19 live employees. Working on D: W1 W2 W5 W7 W8 W10 W13 W14 W15 W16 = 10 (W3 joins tomorrow; W9 inactive; W4/W6/W11/W12/W17/W18/W19 have left).
   // total = not offboarded (active: W1 W2 W3 W7 W8 W10 W13 W14 W16 = 9, inactive W9 = 1, training W15 = 1 -> 11) + W5 still within last working date = 12.
   assert.equal(d.total, 12);
   // on_leave: W2 (03-09..03-11) and W14 (03-10). W1's leave is cancelled, W8's starts 03-18, W9's ended 03-09 -> 2.

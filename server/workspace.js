@@ -1,5 +1,5 @@
 'use strict';
-// Workspace export (zip with the database, workers.xlsx and a README) and local workspace delete.
+// Workspace export (zip with the database, employees.xlsx and a README) and local workspace delete.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,7 +13,7 @@ const auth = require('./auth');
 const README = `Rostr workspace export
 
 rostr.db      The whole database (SQLite). Sessions and the recovery code are removed.
-workers.xlsx  The workers list as an Excel file.
+employees.xlsx  The employees list as an Excel file.
 README.txt    This file.
 
 Keep this file safe: it holds your people's data and password hashes.
@@ -29,10 +29,10 @@ async function exportZip(c) {
       copy.exec("DELETE FROM sessions; DELETE FROM settings WHERE key = 'recovery_hash';");
       copy.exec('VACUUM'); // so deleted rows are not left in free pages
     } finally { copy.close(); }
-    const xlsx = await exporter.workers(c.db, new URLSearchParams());
+    const xlsx = await exporter.employees(c.db, new URLSearchParams());
     const buffer = zip.write([
       { name: 'rostr.db', data: fs.readFileSync(file) },
-      { name: 'workers.xlsx', data: xlsx.buffer },
+      { name: 'employees.xlsx', data: xlsx.buffer },
       { name: 'README.txt', data: Buffer.from(README) },
     ]);
     return [200, buffer, `rostr-export-${today()}.zip`, 'application/zip'];

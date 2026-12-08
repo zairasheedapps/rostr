@@ -11,8 +11,8 @@ const { today, addDays, diffDays, weekday } = require('../server/dates');
 after(h.cleanup);
 
 const qs = (o) => new URLSearchParams(o);
-const mk = (db, n) => records.create(db, 'worker', { staff_id: 'S' + n, name: 'Worker ' + n }).id;
-const lv = (db, w, from, to, type = 'Annual') => leaves.create(db, { worker_id: w, type, from_date: from, to_date: to });
+const mk = (db, n) => records.create(db, 'employee', { staff_id: 'S' + n, name: 'Employee ' + n }).id;
+const lv = (db, w, from, to, type = 'Annual') => leaves.create(db, { employee_id: w, type, from_date: from, to_date: to });
 
 test('dates: today() follows ROSTR_TODAY; local date otherwise; plain calendar arithmetic', () => {
   assert.equal(today(), '2026-03-10');
@@ -67,14 +67,14 @@ test('leave: overlap 409, cancel then restore re-checks, edit re-checks, events'
   assert.equal(a.status, 'approved');
   const e = h.throwsHttp(() => lv(db, w, '2026-03-15', '2026-03-16'), 409, 'leave_overlap'); // one shared day
   assert.equal(e.extra.leave.id, a.id);
-  lv(db, other, '2026-03-15', '2026-03-16'); // another worker is fine
+  lv(db, other, '2026-03-15', '2026-03-16'); // another employee is fine
   const adj = lv(db, w, '2026-03-16', '2026-03-17'); // adjacent is fine
   h.throwsHttp(() => lv(db, w, '2026-03-08', '2026-03-09'), 409);
   h.throwsHttp(() => lv(db, w, '2026-03-16', '2026-03-16', 'Sick'), 409);
   h.throwsHttp(() => lv(db, w, '2026-03-20', '2026-03-19'), 400);
   h.throwsHttp(() => lv(db, w, '2026-03-20', '2026-03-21', 'Nope'), 400);
-  h.throwsHttp(() => leaves.create(db, { worker_id: 9999, type: 'Annual', from_date: '2026-03-20', to_date: '2026-03-21' }), 400);
-  h.throwsHttp(() => leaves.create(db, { worker_id: w, type: 'Annual', from_date: '2026-03-20', to_date: '2026-03-21', reason: 'x'.repeat(501) }), 400);
+  h.throwsHttp(() => leaves.create(db, { employee_id: 9999, type: 'Annual', from_date: '2026-03-20', to_date: '2026-03-21' }), 400);
+  h.throwsHttp(() => leaves.create(db, { employee_id: w, type: 'Annual', from_date: '2026-03-20', to_date: '2026-03-21', reason: 'x'.repeat(501) }), 400);
 
   leaves.setStatus(db, a.id, 'cancelled');
   assert.equal(leaves.onLeave(db, w, '2026-03-12'), false);
@@ -104,8 +104,8 @@ test('leave: onLeave edges (ignores off days); list days and working_days; retur
   assert.deepEqual([...leaves.onLeaveIds(db, '2026-03-11')], [w]);
 
   // 7 days; off: Wed 03-11 (holiday) and Fri 03-13 -> 5 working days
-  const full = leaves.list(db, qs({ worker_id: String(w) }))[0];
-  assert.deepEqual([full.id, full.days, full.working_days, full.worker_name], [a.id, 7, 5, 'Worker 1']);
+  const full = leaves.list(db, qs({ employee_id: String(w) }))[0];
+  assert.deepEqual([full.id, full.days, full.working_days, full.employee_name], [a.id, 7, 5, 'Employee 1']);
   // range 03-10..03-12 = 3 days, off: 03-11 -> 2 working
   const part = leaves.list(db, qs({ from: '2026-03-10', to: '2026-03-12' }))[0];
   assert.deepEqual([part.days, part.working_days], [3, 2]);
@@ -123,7 +123,7 @@ test('leave: onLeave edges (ignores off days); list days and working_days; retur
   const cancelled = lv(db, w4, '2026-03-01', '2026-03-02');
   leaves.setStatus(db, cancelled.id, 'cancelled');
   const r = leaves.returningSoon(db, qs({}));
-  assert.deepEqual(r.map(x => [x.worker_id, x.to_date, x.return_date]), [[w2, '2026-03-10', '2026-03-11'], [w, '2026-03-15', '2026-03-16'], [w3, '2026-03-17', '2026-03-18']]);
+  assert.deepEqual(r.map(x => [x.employee_id, x.to_date, x.return_date]), [[w2, '2026-03-10', '2026-03-11'], [w, '2026-03-15', '2026-03-16'], [w3, '2026-03-17', '2026-03-18']]);
   assert.equal(leaves.returningSoon(db, qs({ days: '0' })).length, 1);
   assert.equal(leaves.returningSoon(db, qs({ days: '8' })).length, 4);
   h.throwsHttp(() => leaves.returningSoon(db, qs({ days: '-1' })), 400);

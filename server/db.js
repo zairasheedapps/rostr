@@ -74,6 +74,23 @@ CREATE TABLE sessions (
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, user_agent TEXT);
 CREATE INDEX sessions_user ON sessions(user_id);
+`, `
+-- 4: "worker" becomes "employee" everywhere (owner 2026-12-09). Renaming keeps existing data; foreign keys follow the table.
+ALTER TABLE workers RENAME TO employees;
+ALTER TABLE leaves RENAME COLUMN worker_id TO employee_id;
+ALTER TABLE attendance RENAME COLUMN worker_id TO employee_id;
+ALTER TABLE events RENAME COLUMN worker_id TO employee_id;
+DROP INDEX workers_staff_id_live;
+CREATE UNIQUE INDEX employees_staff_id_live ON employees(staff_id) WHERE deleted_at IS NULL;
+DROP INDEX workers_site;
+CREATE INDEX employees_site ON employees(site_id);
+DROP INDEX workers_replaces;
+CREATE INDEX employees_replaces ON employees(replaces_id);
+DROP INDEX leaves_worker;
+CREATE INDEX leaves_employee ON leaves(employee_id, from_date, to_date);
+DROP INDEX events_worker;
+CREATE INDEX events_employee ON events(employee_id);
+UPDATE fields SET entity = 'employee' WHERE entity = 'worker';
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.
@@ -102,7 +119,7 @@ function seed(db) {
   const st = db.prepare('INSERT OR IGNORE INTO statuses (value, label, "group", sort) VALUES (?, ?, ?, ?)');
   SEED_STATUSES.forEach(([value, label, group], i) => st.run(value, label, group, i + 1));
   const fl = db.prepare(`INSERT OR IGNORE INTO fields
-    (entity, key, label, type, options, show_filter, builtin, sort, created_at, updated_at) VALUES ('worker', ?, ?, ?, ?, ?, 1, ?, ?, ?)`);
+    (entity, key, label, type, options, show_filter, builtin, sort, created_at, updated_at) VALUES ('employee', ?, ?, ?, ?, ?, 1, ?, ?, ?)`);
   SEED_FIELDS.forEach(([key, label, type, filter, options], i) =>
     fl.run(key, label, type, options ? JSON.stringify(options) : null, filter, i + 1, now, now));
 }

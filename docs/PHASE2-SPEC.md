@@ -15,8 +15,8 @@ The phase is built in two runs:
 
 ## Design choices, and why
 
-- **Leave is stored once.** It is kept as leave records with a date range. Older tools keep leave in two places (worker
-  status and day entries) and needed backfill jobs to keep them in step. In Rostr there is no leave status: a worker
+- **Leave is stored once.** It is kept as leave records with a date range. Older tools keep leave in two places (employee
+  status and day entries) and needed backfill jobs to keep them in step. In Rostr there is no leave status: an employee
   is "on leave on D" only when an approved leave record covers D.
   - The `leave` status group is removed from `GROUPS`. The allowed groups are `working`, `inactive` and
     `offboarded`.
@@ -29,7 +29,7 @@ The phase is built in two runs:
   buffer pool, WCC, low-performance exclusion and offsets: they were one contract's rules. They can come back later as
   a plugin.
 - **History is one events table.** It replaces `remarks`, `shiftHistory` and the status pills' guesswork.
-- **Replacement is one link.** The new worker stores `replaces_id`. "Replaced by" is computed and never stored, so
+- **Replacement is one link.** The new employee stores `replaces_id`. "Replaced by" is computed and never stored, so
   the two can't drift apart.
 
 ## 1. Schema changes (migration 2)
@@ -39,8 +39,8 @@ The phase is built in two runs:
   - Validate the times on add and update of a shift.
   - The API accepts `meta` on POST and PATCH for the `shifts` list only.
 - **`lists` allows `list = 'leave_types'`.** Seed: Annual, Sick, Emergency, Unpaid, Other.
-- **New worker core fields:**
-  - `replaces_id`: a reference to a worker, nullable, not itself, and must exist (it may be deleted or offboarded).
+- **New employee core fields:**
+  - `replaces_id`: a reference to an employee, nullable, not itself, and must exist (it may be deleted or offboarded).
   - `replacement_type`: `permanent` or `temporary`, required when `replaces_id` is set, otherwise null.
   - `no_replacement_needed`: yes/no, default false.
 - **`settings` seeds:**
@@ -49,42 +49,42 @@ The phase is built in two runs:
 - **Table `holidays`:** `id`, `date` (unique), `name`. Routes: `GET /api/holidays?year=`, `POST`, `DELETE /:id` (a
   hard delete is fine for this table).
 - **Table `leaves`:**
-  - Columns: `id`, `worker_id` (FK), `type` (`leave_types` value), `from_date`, `to_date` (>= from), `reason` (max
+  - Columns: `id`, `employee_id` (FK), `type` (`leave_types` value), `from_date`, `to_date` (>= from), `reason` (max
     500), `status` (`approved` or `cancelled`), `created_at`, `updated_at`.
-  - Index on `(worker_id, from_date, to_date)`.
+  - Index on `(employee_id, from_date, to_date)`.
 - **Table `attendance`:**
-  - Columns: `id`, `worker_id` (FK), `date`, `status` (`present` or `absent`), `remark` (max 500, nullable),
+  - Columns: `id`, `employee_id` (FK), `date`, `status` (`present` or `absent`), `remark` (max 500, nullable),
     `source` (`daily_log` or `manual`), `created_at`, `updated_at`.
-  - `UNIQUE(worker_id, date)`.
+  - `UNIQUE(employee_id, date)`.
 - **Table `requirements`:** `id`, `site_id` (FK), `position` (`positions` value), `required` (an integer >= 0),
   `notes`, `UNIQUE(site_id, position)`.
 - **Table `events`:**
-  - Columns: `id`, `worker_id`, `type`, `from_value`, `to_value`, `effective_date`, `note`, `created_at`.
+  - Columns: `id`, `employee_id`, `type`, `from_value`, `to_value`, `effective_date`, `note`, `created_at`.
   - Event types: `created`, `status`, `site`, `position`, `shift`, `deleted`, `restored`, `leave_added`,
     `leave_cancelled`.
 
-## 2. Worker lifecycle
+## 2. Employee lifecycle
 
-- **Change events.** On worker create and update, write one event for each change to `status`, `site_id`, `position`
+- **Change events.** On employee create and update, write one event for each change to `status`, `site_id`, `position`
   or `shift`, plus `created`, `deleted` and `restored`. Write them in the same transaction as the change.
   - The update body may carry `effective_date` (default today, never in the future) and `note`. Both go on the
     events written by that update.
-- **Days in status:** `GET /api/workers/:id` adds `status_since`, which is the `effective_date` of the latest status
+- **Days in status:** `GET /api/employees/:id` adds `status_since`, which is the `effective_date` of the latest status
   event, else `joining_date`, else `created_at`'s date.
-- **History:** `GET /api/workers/:id/events` returns the events, newest first.
+- **History:** `GET /api/employees/:id/events` returns the events, newest first.
 - **Replacement:**
-  - `GET /api/workers/:id` adds `replaced_by: [{id, name, replacement_type}]`, computed from `replaces_id`.
-  - `GET /api/workers/open-slots` lists every worker in a status of group `offboarded` with no live worker pointing at
-    them through `replaces_id`, and `no_replacement_needed = false`. Each slot gives `{ worker, site_id, position,
+  - `GET /api/employees/:id` adds `replaced_by: [{id, name, replacement_type}]`, computed from `replaces_id`.
+  - `GET /api/employees/open-slots` lists every employee in a status of group `offboarded` with no live employee pointing at
+    them through `replaces_id`, and `no_replacement_needed = false`. Each slot gives `{ employee, site_id, position,
     last_working_date, days_vacant }`. `days_vacant` counts from `last_working_date`, else the latest status event, and is
     never below 0.
-- **Working on D:** a worker is working on D when all of these hold:
+- **Working on D:** an employee is working on D when all of these hold:
   - their status group is `working`
   - `joining_date` is null or <= D
   - `last_working_date` is null or >= D
   - they are not deleted
 
-  A worker in a status of group `offboarded` still counts as working up to and including their
+  An employee in a status of group `offboarded` still counts as working up to and including their
   `last_working_date`, if it is set and >= D. This is the "resigned until last working day" rule.
 - **Trainees:** there is no separate training group. A company that wants a "Training" status adds it in group
   `working`, so trainees are expected and marked in the daily log, like everyone else.
@@ -97,15 +97,15 @@ The phase is built in two runs:
 
 ## 4. Leave
 
-- **Create:** `POST /api/leaves {worker_id, type, from_date, to_date, reason?}`.
-  - Refuse with 409 `leave_overlap` (giving the overlapping leave) if it overlaps an approved leave of the same worker.
+- **Create:** `POST /api/leaves {employee_id, type, from_date, to_date, reason?}`.
+  - Refuse with 409 `leave_overlap` (giving the overlapping leave) if it overlaps an approved leave of the same employee.
   - Creating writes a `leave_added` event.
 - **Cancel:** `POST /api/leaves/:id/cancel` sets `status = 'cancelled'` and writes an event.
   `POST /api/leaves/:id/restore` sets it back to approved, re-checking overlap. These two are the undo.
 - **Edit:** `PATCH /api/leaves/:id` takes `type`, dates and `reason`, re-checking overlap.
-- **List:** `GET /api/leaves?worker_id=&from=&to=&status=`. It returns leaves overlapping the range, with
+- **List:** `GET /api/leaves?employee_id=&from=&to=&status=`. It returns leaves overlapping the range, with
   `days` = the calendar days in the range and `working_days` = those days that are not off days.
-- **On leave:** `onLeave(db, workerId, D)` is true when an approved leave covers D. It ignores off days: a leave over a
+- **On leave:** `onLeave(db, employeeId, D)` is true when an approved leave covers D. It ignores off days: a leave over a
   holiday still covers it.
 - **Returning soon:** `GET /api/leaves/returning?days=7` lists approved leaves whose `to_date` is from today to today +
   N, so `to_date + 1` is the return day.
@@ -114,25 +114,25 @@ The phase is built in two runs:
 
 - **`GET /api/daily-log?date=D`.** D must be <= today, otherwise 400 `future_date`. Response:
   `{ date, off: bool, holiday_name?, rows: [...] }`.
-  - The rows include every worker working on D (section 2) and every worker with an attendance record on D. They are
+  - The rows include every employee working on D (section 2) and every employee with an attendance record on D. They are
     sorted by site name, then position, then name.
-  - Each row is `{ worker: {id, staff_id, name, site_id, position, shift}, state, remark }`. `state` is one of
+  - Each row is `{ employee: {id, staff_id, name, site_id, position, shift}, state, remark }`. `state` is one of
     `present`, `absent`, `leave` (an approved leave covers D) or `unmarked`.
   - A `leave` row with an existing attendance record also returns that record's status.
-- **`POST /api/daily-log { date, absent: [{worker_id, remark?}], present_rest: true }`.** One transaction:
-  - Each listed worker gets an absent record, created or updated.
-  - With `present_rest`, every other working, non-leave worker without a record gets `present` with source
-    `daily_log`. A worker listed earlier and now not listed flips from absent to present.
-  - Workers on leave are never written to.
+- **`POST /api/daily-log { date, absent: [{employee_id, remark?}], present_rest: true }`.** One transaction:
+  - Each listed employee gets an absent record, created or updated.
+  - With `present_rest`, every other working, non-leave employee without a record gets `present` with source
+    `daily_log`. An employee listed earlier and now not listed flips from absent to present.
+  - Employees on leave are never written to.
   - **Manual records:** `present_rest` changes only records whose source is `daily_log`. A record with source
     `manual` is left as it is and counted as `unchanged`.
   - **Off days:** if D is an off day, `present_rest` is ignored unless the body has `include_off_day: true`.
     Listed absents are still written.
   - The response gives the counts `{ present, absent, leave, unchanged }`.
-- **Single edits:** `PATCH /api/attendance/:worker_id/:date {status, remark}` with source `manual`. It refuses a
+- **Single edits:** `PATCH /api/attendance/:employee_id/:date {status, remark}` with source `manual`. It refuses a
   future date, a date before `joining_date`, a date after `last_working_date`, and a day on approved leave (400 with
   the reason). Also
-  `DELETE /api/attendance/:worker_id/:date`, which is a hard delete because the record can be recreated.
+  `DELETE /api/attendance/:employee_id/:date`, which is a hard delete because the record can be recreated.
 - **`POST /api/daily-log/match { date, text }`.** Matches a pasted list of names or badges.
   - Take one line per name or ID. Strip numbering like `1.` or `2)`.
   - The note is the text after the first `-`, `–` or `:`. Ignore a line that is under 3 characters once cleaned.
@@ -140,7 +140,7 @@ The phase is built in two runs:
     1. an exact `staff_id` token of 3 or more characters
     2. the name contains the whole line
     3. every word of 3 or more characters appears in the name
-  - Output: `{ matched: [{line, worker_id, note}], ambiguous: [{line, candidates:[ids]}], not_found: [line] }`.
+  - Output: `{ matched: [{line, employee_id, note}], ambiguous: [{line, candidates:[ids]}], not_found: [line] }`.
   - It never writes anything.
 
 ## 6. Manpower (requirements and gaps)
@@ -148,11 +148,11 @@ The phase is built in two runs:
 - **CRUD:** `GET/POST /api/requirements`, `PATCH/DELETE /api/requirements/:id`. Delete is a hard delete; the
   response returns the row for undo. The upsert key is `(site_id, position)`.
 - **`GET /api/manpower?date=D`** (D defaults to today). For each site × position that has a requirement or any
-  worker:
+  employee:
   - `required`
   - `active`: working on D (section 2)
-  - `on_leave`: of the active workers, those on leave on D
-  - `roster` = `active`. Workers on leave still hold their seat.
+  - `on_leave`: of the active employees, those on leave on D
+  - `roster` = `active`. Employees on leave still hold their seat.
   - `vacant` = open slots (section 2) for this site and position
   - `shortage` = `max(0, required - roster)`
   - `to_be_filled` = `min(vacant, shortage)`
@@ -162,25 +162,25 @@ The phase is built in two runs:
 
   The response adds per-site totals and a grand total, and is sorted by site name then position sort.
 - **Capacity check:** `GET /api/manpower/check?site_id=&position=` returns `{ required, roster, full: roster >= required }`.
-  The UI uses it to warn when adding a worker to a full position.
+  The UI uses it to warn when adding an employee to a full position.
 
 ## 7. Dashboard
 
 `GET /api/dashboard?date=D` (D defaults to today, never in the future):
 
-- `total`: live workers whose status group isn't `offboarded`, plus those still working on D.
+- `total`: live employees whose status group isn't `offboarded`, plus those still working on D.
 - `expected`: working on D, not on leave on D. If D is an off day, it is 0.
-- `present` and `absent`: attendance records on D among the expected workers.
+- `present` and `absent`: attendance records on D among the expected employees.
 - `unmarked` = `expected - present - absent`.
-- `on_leave`: live workers on leave on D.
+- `on_leave`: live employees on leave on D.
 - `by_status`: a count per status value, excluding group `offboarded` except those still within their LWD.
-- `by_site`, `by_position`, `by_vendor`, `by_shift`: counts of `total` workers.
+- `by_site`, `by_position`, `by_vendor`, `by_shift`: counts of `total` employees.
 - `manpower`: the grand total from section 6, `{ required, roster, shortage, to_be_filled, to_be_added, excess }`.
 - `open_slots`: count, plus count older than 30 days.
 - `returning_soon`: count from section 4 for 7 days.
 - `attendance_rate_30d`: present / (present + absent) over the last 30 days before D. Null if there are no records.
-- `new_hires_30d`: live workers with a `joining_date` in the 30 days up to D.
-- `left_30d`: workers whose `last_working_date` falls in the 30 days up to D, or who have a `status` event into group
+- `new_hires_30d`: live employees with a `joining_date` in the 30 days up to D.
+- `left_30d`: employees whose `last_working_date` falls in the 30 days up to D, or who have a `status` event into group
   `offboarded` in that range.
 
 ## 8. Excel (phase 2b; separate run after 2a passes)
@@ -189,10 +189,10 @@ The phase is built in two runs:
   into the exe later.
 - **Exports** (`GET`, returning an `.xlsx` with a safe ASCII filename and the right content type). Every column title
   comes from the field labels.
-  1. `/api/export/workers?<same filters as list>`: core columns, then custom fields with `show_export`, in sort order.
+  1. `/api/export/employees?<same filters as list>`: core columns, then custom fields with `show_export`, in sort order.
      Dates are real dates. Dropdowns stay as text.
   2. `/api/export/daily?date=D`: the daily log rows, plus a summary per site (total, present, absent, leave).
-  3. `/api/export/month?month=YYYY-MM`: one row per worker who was working on any day of the month. Columns: ID, Name,
+  3. `/api/export/month?month=YYYY-MM`: one row per employee who was working on any day of the month. Columns: ID, Name,
      Site, Position, then one column per day with a code (`P` present, `A` absent, `L` leave, `O` off day, blank for
      unmarked), then totals for P, A and L.
   4. `/api/export/manpower?date=D`: the section 6 table, plus an open-slots sheet.
@@ -200,8 +200,8 @@ The phase is built in two runs:
 - **Formula injection:** imported data could be hostile. Write every text value as a string-typed cell, never as a
   formula. Excel doesn't evaluate string cells, so no `'` prefix is needed and a round-trip keeps the value exact. A
   test checks that a value starting with `=` is stored as a string cell, not a formula.
-- **Import of workers, in two steps.**
-  - **`POST /api/import/workers/preview`** with body `{ file: base64 xlsx, sheet? }`. The file may be up to 10 MB,
+- **Import of employees, in two steps.**
+  - **`POST /api/import/employees/preview`** with body `{ file: base64 xlsx, sheet? }`. The file may be up to 10 MB,
     which is about 13.4 MB of JSON, so the import routes alone have a 14 MB body limit.
     - Read the first sheet (or `sheet`). Row 1 is the headers.
     - Suggest a column mapping. Match a header to a core field label or key, then to a custom field label,
@@ -209,7 +209,7 @@ The phase is built in two runs:
       `{ action: 'new_field', suggested_type }`, where the type is guessed from the values: all dates, all numbers,
       at most 15 distinct values (`select`), otherwise `text`.
     - Return `{ headers, mapping, sample: first 5 rows, row_count }`. Store nothing.
-  - **`POST /api/import/workers/commit`** with body `{ file, sheet?, mapping, mode: 'create' | 'upsert' }`. `upsert`
+  - **`POST /api/import/employees/commit`** with body `{ file, sheet?, mapping, mode: 'create' | 'upsert' }`. `upsert`
     matches on `staff_id`.
     - In one transaction: create any requested new fields, map unknown list values (position, shift, vendor) by adding
       them to their lists, and map a site name to a site, creating it if missing.
@@ -242,7 +242,7 @@ The phase is built in two runs:
   - a `manual` record is never flipped by `present_rest`
   - on an off day, `present_rest` is ignored without `include_off_day`
   - the row states are right
-  - posting absents marks the rest present, never writes leave workers, and is idempotent when posted twice
+  - posting absents marks the rest present, never writes leave employees, and is idempotent when posted twice
   - re-posting with a different absent list flips states correctly
 - **Matcher:** an ID match, the name-contains case, the all-words case, ambiguous, not found, numbering stripped, a
   note extracted, and a short line ignored.
@@ -252,7 +252,7 @@ The phase is built in two runs:
 - **API smoke:** every new route.
 
 **2b:**
-- **Export round-trip:** export workers, then import the file back in upsert mode, and nothing changes.
+- **Export round-trip:** export employees, then import the file back in upsert mode, and nothing changes.
 - **Month grid:** the codes are correct for a seeded month.
 - **Formula injection:** a value starting with `=` is stored as a string cell, not a formula.
 - **Import:**

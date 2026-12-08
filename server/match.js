@@ -1,7 +1,7 @@
 'use strict';
 // Paste matcher: lines of names or staff IDs (with an optional note) against the daily-log rows. Never writes.
 function matchLines(rows, text) {
-  const people = rows.map(r => ({ id: r.worker.id, sid: String(r.worker.staff_id).toLowerCase(), name: String(r.worker.name).toLowerCase() }));
+  const people = rows.map(r => ({ id: r.employee.id, sid: String(r.employee.staff_id).toLowerCase(), name: String(r.employee.name).toLowerCase() }));
   const out = { matched: [], ambiguous: [], not_found: [] };
   for (const raw of text.split(/\r?\n/)) {
     const shown = raw.trim();
@@ -23,7 +23,7 @@ function matchLines(rows, text) {
       if (words.length) c = people.filter(p => words.every(w => p.name.includes(w)));
     }
     if (!c.length) out.not_found.push(shown);
-    else if (c.length === 1) out.matched.push({ line: shown, worker_id: c[0].id, note });
+    else if (c.length === 1) out.matched.push({ line: shown, employee_id: c[0].id, note });
     else out.ambiguous.push({ line: shown, candidates: c.map(p => p.id) });
   }
   return out;

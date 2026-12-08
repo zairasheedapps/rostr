@@ -1,8 +1,8 @@
 'use strict';
 // Core fields are table columns (key = column name). Adding an entity (e.g. vendor) = one more entry here plus its table.
 const ENTITIES = {
-  worker: {
-    table: 'workers',
+  employee: {
+    table: 'employees',
     core: [
       { key: 'staff_id', label: 'Staff ID', type: 'text', required: true },
       { key: 'name', label: 'Name', type: 'text', required: true },
@@ -13,7 +13,7 @@ const ENTITIES = {
       { key: 'vendor', label: 'Vendor', type: 'list', list: 'vendors' },
       { key: 'joining_date', label: 'Joining date', type: 'date' },
       { key: 'last_working_date', label: 'Last working date', type: 'date' },
-      { key: 'replaces_id', label: 'Replaces', type: 'ref', ref: 'worker' },
+      { key: 'replaces_id', label: 'Replaces', type: 'ref', ref: 'employee' },
       { key: 'replacement_type', label: 'Replacement type', type: 'select', options: ['permanent', 'temporary'] },
       { key: 'no_replacement_needed', label: 'No replacement needed', type: 'yesno', required: true, default: false },
     ],
@@ -29,9 +29,9 @@ const ENTITIES = {
 
 // Pick list name -> the table column that stores its values (a rename rewrites it). Fixed names: safe in SQL text.
 const LISTS = {
-  positions: { table: 'workers', col: 'position' },
-  shifts: { table: 'workers', col: 'shift' },
-  vendors: { table: 'workers', col: 'vendor' },
+  positions: { table: 'employees', col: 'position' },
+  shifts: { table: 'employees', col: 'shift' },
+  vendors: { table: 'employees', col: 'vendor' },
   leave_types: { table: 'leaves', col: 'type' },
 };
 

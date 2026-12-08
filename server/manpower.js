@@ -61,8 +61,8 @@ const SUM = ['required', 'active', 'on_leave', 'roster', 'vacant', 'shortage', '
 const sum = (rows) => Object.fromEntries(SUM.map(k => [k, rows.reduce((n, r) => n + r[k], 0)]));
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// One row per site x position that has a requirement, a worker working on D, or an open slot.
-// Workers with no site or no position cannot be matched to a requirement and are left out.
+// One row per site x position that has a requirement, an employee working on D, or an open slot.
+// Employees with no site or no position cannot be matched to a requirement and are left out.
 function compute(db, D) {
   const sites = new Map(db.prepare('SELECT id, name FROM sites WHERE deleted_at IS NULL').all().map(s => [s.id, s.name]));
   const posSort = new Map(db.prepare("SELECT value, sort FROM lists WHERE list = 'positions'").all().map(p => [p.value, p.sort]));
@@ -83,7 +83,7 @@ function compute(db, D) {
   for (const s of openSlots(db, D)) if (sites.has(s.site_id) && s.position !== null) cell(s.site_id, s.position).vacant++;
 
   const rows = [...cells.values()].map((c) => {
-    const roster = c.active; // workers on leave still hold their seat
+    const roster = c.active; // employees on leave still hold their seat
     const shortage = Math.max(0, c.required - roster);
     const to_be_filled = Math.min(c.vacant, shortage);
     return { ...c, roster, shortage, to_be_filled, to_be_added: shortage - to_be_filled, excess: Math.max(0, roster - c.required), gap: roster - c.required };

@@ -56,11 +56,11 @@ async function seed() {
   for (const p of ['Cook', 'Driver']) await ok('POST', '/api/lists/positions', { value: p }, 201);
   await ok('POST', '/api/lists/shifts', { value: 'Day' }, 201);
   await ok('POST', '/api/lists/vendors', { value: 'Acme' }, 201);
-  await ok('POST', '/api/fields/worker', { label: 'Hired score', type: 'number' }, 201);
-  await ok('POST', '/api/fields/worker', { label: 'Secret', type: 'text', show_export: false }, 201);
-  await ok('POST', '/api/fields/worker', { label: 'Visa expiry', type: 'date' }, 201);
-  await ok('POST', '/api/fields/worker', { label: 'Has car', type: 'yesno' }, 201);
-  const w = (o) => ok('POST', '/api/workers', o, 201);
+  await ok('POST', '/api/fields/employee', { label: 'Hired score', type: 'number' }, 201);
+  await ok('POST', '/api/fields/employee', { label: 'Secret', type: 'text', show_export: false }, 201);
+  await ok('POST', '/api/fields/employee', { label: 'Visa expiry', type: 'date' }, 201);
+  await ok('POST', '/api/fields/employee', { label: 'Has car', type: 'yesno' }, 201);
+  const w = (o) => ok('POST', '/api/employees', o, 201);
   await w({ staff_id: '1001', name: 'Ann', site_id: a.id, position: 'Cook', shift: 'Day', vendor: 'Acme', joining_date: '2026-03-01',
     custom: { nationality: 'Peru', mobile: '0501234567', education: 'Diploma', hired_score: 7.5, visa_expiry: '2027-01-31', has_car: true, secret: 'x' } });
   await w({ staff_id: '1002', name: 'Bob', site_id: a.id, position: 'Driver', joining_date: '2026-03-01', custom: {} });
@@ -71,15 +71,15 @@ async function seed() {
   await ok('PATCH', '/api/attendance/1/2026-03-02', { status: 'present' });
   await ok('PATCH', '/api/attendance/1/2026-03-03', { status: 'absent', remark: 'sick' });
   await ok('PATCH', '/api/attendance/2/2026-03-02', { status: 'present' });
-  await ok('POST', '/api/leaves', { worker_id: 1, type: 'Annual', from_date: '2026-03-04', to_date: '2026-03-05' }, 201);
+  await ok('POST', '/api/leaves', { employee_id: 1, type: 'Annual', from_date: '2026-03-04', to_date: '2026-03-05' }, 201);
 }
 
 const stripTimes = (items) => items.map(({ updated_at, ...r }) => r);
 
-test('workers export: labels, show_export, real dates, round trip changes nothing', async () => {
+test('employees export: labels, show_export, real dates, round trip changes nothing', async () => {
   await seed();
-  const wb = await getBook('/api/export/workers');
-  const ws = wb.getWorksheet('Workers');
+  const wb = await getBook('/api/export/employees');
+  const ws = wb.getWorksheet('Employees');
   const g = grid(ws);
   assert.deepEqual(g[0], ['Staff ID', 'Name', 'Status', 'Site', 'Position', 'Shift', 'Vendor', 'Joining date', 'Last working date',
     'Nationality', 'ID number', 'Sponsor / employer', 'Mobile', 'Email', 'Education', 'Hired score', 'Visa expiry', 'Has car']);
@@ -94,22 +94,22 @@ test('workers export: labels, show_export, real dates, round trip changes nothin
   assert.equal(ann.getCell(16).value, 7.5);
   assert.equal(ann.getCell(18).value, 'Yes');
   // filters work like the list
-  const f = grid((await getBook('/api/export/workers?f.site_id=2')).getWorksheet('Workers'));
+  const f = grid((await getBook('/api/export/employees?f.site_id=2')).getWorksheet('Employees'));
   assert.equal(f.length, 4);
 
   // round trip
-  const before = stripTimes((await ok('GET', '/api/workers?size=100&includeDeleted=1')).items);
+  const before = stripTimes((await ok('GET', '/api/employees?size=100&includeDeleted=1')).items);
   const evBefore = db.prepare('SELECT COUNT(*) AS n FROM events').get().n;
-  const file = (await download('/api/export/workers')).body.toString('base64');
-  const pv = await ok('POST', '/api/import/workers/preview', { file });
-  const res = await ok('POST', '/api/import/workers/commit', { file, mapping: pv.mapping, mode: 'upsert' });
+  const file = (await download('/api/export/employees')).body.toString('base64');
+  const pv = await ok('POST', '/api/import/employees/preview', { file });
+  const res = await ok('POST', '/api/import/employees/commit', { file, mapping: pv.mapping, mode: 'upsert' });
   assert.deepEqual(res, { created: 0, updated: 5, new_fields: [], new_list_values: [], new_sites: [] });
-  assert.deepEqual(stripTimes((await ok('GET', '/api/workers?size=100&includeDeleted=1')).items), before);
+  assert.deepEqual(stripTimes((await ok('GET', '/api/employees?size=100&includeDeleted=1')).items), before);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM events').get().n, evBefore);
 });
 
 test('export routes keep the Host guard', async () => {
-  const r = await download('/api/export/workers', { host: 'evil.example' });
+  const r = await download('/api/export/employees', { host: 'evil.example' });
   assert.equal(r.status, 403);
 });
 
@@ -165,20 +165,20 @@ test('daily, manpower and leaves exports', async () => {
 
 test('formula injection: a value starting with = is a string cell', async () => {
   const evil = '=HYPERLINK("http://evil.example","x")';
-  await ok('POST', '/api/workers', { staff_id: '9001', name: evil, custom: {} }, 201);
-  const ws = (await getBook('/api/export/workers?q=9001')).getWorksheet('Workers');
+  await ok('POST', '/api/employees', { staff_id: '9001', name: evil, custom: {} }, 201);
+  const ws = (await getBook('/api/export/employees?q=9001')).getWorksheet('Employees');
   const cell = ws.getRow(2).getCell(2);
   assert.equal(cell.type, ExcelJS.ValueType.String);
   assert.equal(cell.value, evil);
   assert.equal(cell.formula, undefined);
   // the raw sheet xml has no formula element
   const JSZip = require('exceljs/node_modules/jszip');
-  const zip = await JSZip.loadAsync((await download('/api/export/workers?q=9001')).body);
+  const zip = await JSZip.loadAsync((await download('/api/export/employees?q=9001')).body);
   assert.ok(!/<f[ >]/.test(await zip.file('xl/worksheets/sheet1.xml').async('string')));
   // and it survives an import unchanged
   const file = await makeFile([['Staff ID', 'Name'], ['9002', evil]]);
-  await ok('POST', '/api/import/workers/commit', { file, mode: 'create', mapping: { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' } } });
-  assert.equal((await ok('GET', '/api/workers?q=9002')).items[0].name, evil);
+  await ok('POST', '/api/import/employees/commit', { file, mode: 'create', mapping: { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' } } });
+  assert.equal((await ok('GET', '/api/employees?q=9002')).items[0].name, evil);
 });
 
 test('import preview suggests mappings and new field types', async () => {
@@ -187,7 +187,7 @@ test('import preview suggests mappings and new field types', async () => {
   const rows = [['staff id', 'NAME', 'Nationality!', 'Hired On', 'Score', 'Grade', 'Remarks', 'Site', 'Blank']];
   for (let i = 0; i < 16; i++) rows.push([String(2000 + i), 'W' + i, 'Peru', new Date(Date.UTC(2026, 0, 1 + i)), i, i % 2 ? 'A' : 'B', many[i], 'Alpha', null]);
   const file = await makeFile(rows);
-  const pv = await ok('POST', '/api/import/workers/preview', { file });
+  const pv = await ok('POST', '/api/import/employees/preview', { file });
   assert.equal(pv.row_count, 16);
   assert.equal(pv.sample.length, 5);
   assert.equal(pv.sample[0].Name === undefined && pv.sample[0].NAME, 'W0');
@@ -200,13 +200,13 @@ test('import preview suggests mappings and new field types', async () => {
   assert.deepEqual(pv.mapping.Score, { action: 'new_field', suggested_type: 'number' });
   assert.deepEqual(pv.mapping.Grade, { action: 'new_field', suggested_type: 'select' });
   assert.deepEqual(pv.mapping.Remarks, { action: 'new_field', suggested_type: 'text' });
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM workers WHERE staff_id LIKE '20%'").get().n, 0); // nothing stored
-  const sheetPv = await ok('POST', '/api/import/workers/preview', { file, sheet: 'Data' });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM employees WHERE staff_id LIKE '20%'").get().n, 0); // nothing stored
+  const sheetPv = await ok('POST', '/api/import/employees/preview', { file, sheet: 'Data' });
   assert.equal(sheetPv.row_count, 16);
 });
 
 const count = () => ({
-  workers: db.prepare('SELECT COUNT(*) AS n FROM workers').get().n,
+  employees: db.prepare('SELECT COUNT(*) AS n FROM employees').get().n,
   fields: db.prepare('SELECT COUNT(*) AS n FROM fields').get().n,
   sites: db.prepare('SELECT COUNT(*) AS n FROM sites').get().n,
   lists: db.prepare('SELECT COUNT(*) AS n FROM lists').get().n,
@@ -224,7 +224,7 @@ test('import commit: one bad row rolls everything back and all errors are report
   const before = count();
   const mapping = { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' }, Site: { action: 'core', key: 'site_id' },
     Position: { action: 'core', key: 'position' }, Rating: { action: 'new_field', type: 'number' }, Joined: { action: 'core', key: 'joining_date' } };
-  const r = await req('POST', '/api/import/workers/commit', { file, mapping, mode: 'create' });
+  const r = await req('POST', '/api/import/employees/commit', { file, mapping, mode: 'create' });
   assert.equal(r.status, 400);
   assert.equal(r.json.code, 'import_errors');
   assert.deepEqual(r.json.errors.map(e => e.row), [3, 5]);
@@ -244,13 +244,13 @@ test('import commit: creates, upserts, adds fields, list values and sites; any s
   const mapping = { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' }, Site: { action: 'core', key: 'site_id' },
     Position: { action: 'core', key: 'position' }, Rating: { action: 'new_field', type: 'number' }, Tier: { action: 'new_field', type: 'select' }, Status: { action: 'core', key: 'status' } };
   const before = count();
-  const r = await ok('POST', '/api/import/workers/commit', { file, mapping, mode: 'upsert' });
+  const r = await ok('POST', '/api/import/employees/commit', { file, mapping, mode: 'upsert' });
   assert.equal(r.created, 2); assert.equal(r.updated, 1);
   assert.deepEqual(r.new_fields.map(f => [f.key, f.type]), [['rating', 'number'], ['tier', 'select']]);
   assert.deepEqual(r.new_list_values, [{ list: 'positions', value: 'Welder' }]);
   assert.deepEqual(r.new_sites, [site]);
-  assert.equal(count().workers, before.workers + 2);
-  const items = (await ok('GET', '/api/workers?size=100')).items;
+  assert.equal(count().employees, before.employees + 2);
+  const items = (await ok('GET', '/api/employees?size=100')).items;
   const get = (id) => items.find(w => w.staff_id === id);
   assert.equal(get('4001').name, cyr);
   assert.equal(get('4002').name, dev);
@@ -261,7 +261,7 @@ test('import commit: creates, upserts, adds fields, list values and sites; any s
   assert.equal(get('4001').custom.tier, 'gold');
   assert.equal((await ok('GET', '/api/sites')).items.find(s => s.id === get('4001').site_id).name, site);
   // create mode refuses an existing staff id
-  const again = await req('POST', '/api/import/workers/commit', { file: await makeFile([['Staff ID', 'Name'], ['4001', 'x']]),
+  const again = await req('POST', '/api/import/employees/commit', { file: await makeFile([['Staff ID', 'Name'], ['4001', 'x']]),
     mapping: { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' } }, mode: 'create' });
   assert.equal(again.status, 400);
   assert.equal(again.json.errors[0].field, 'Staff ID');
@@ -271,19 +271,19 @@ test('import: bad files and bodies give 400, never 500; only import routes take 
   const mapping = {};
   for (const file of ['***not base64***', Buffer.from('hello world, not a zip').toString('base64'), Buffer.from('PK\x03\x04junkjunkjunk').toString('base64'), '', 5]) {
     for (const route of ['preview', 'commit']) {
-      const r = await req('POST', `/api/import/workers/${route}`, { file, mapping, mode: 'create' });
+      const r = await req('POST', `/api/import/employees/${route}`, { file, mapping, mode: 'create' });
       assert.equal(r.status, 400, `${route} ${String(file).slice(0, 12)} -> ${r.status}`);
     }
   }
   const good = await makeFile([['Staff ID'], ['1']]);
-  assert.equal((await req('POST', '/api/import/workers/preview', { file: good, sheet: 'Nope' })).status, 400);
-  assert.equal((await req('POST', '/api/import/workers/commit', { file: good, mapping: {}, mode: 'create' })).status, 400); // staff id not mapped
-  assert.equal((await req('POST', '/api/import/workers/commit', { file: good, mapping: {}, mode: 'merge' })).status, 400);
+  assert.equal((await req('POST', '/api/import/employees/preview', { file: good, sheet: 'Nope' })).status, 400);
+  assert.equal((await req('POST', '/api/import/employees/commit', { file: good, mapping: {}, mode: 'create' })).status, 400); // staff id not mapped
+  assert.equal((await req('POST', '/api/import/employees/commit', { file: good, mapping: {}, mode: 'merge' })).status, 400);
   const big = 'A'.repeat(2 * 1024 * 1024);
-  const r = await req('POST', '/api/import/workers/preview', { file: big });
+  const r = await req('POST', '/api/import/employees/preview', { file: big });
   assert.equal(r.status, 400); assert.equal(r.json.code, 'bad_file');
   // Over the 1 MB limit the server answers 400 and drops the connection, so the client may see a reset.
-  const other = await req('POST', '/api/workers', { staff_id: 'big', name: big }).catch(e => e);
+  const other = await req('POST', '/api/employees', { staff_id: 'big', name: big }).catch(e => e);
   if (other instanceof Error) assert.match(other.code, /ECONNRESET|EPIPE/);
   else assert.equal(other.json.code, 'body_too_large');
   assert.equal((await req('GET', '/api/statuses')).status, 200);

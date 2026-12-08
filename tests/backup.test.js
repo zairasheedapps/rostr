@@ -23,7 +23,7 @@ beforeEach(() => limiter.reset());
 
 const as = (hd, m, u, b) => call(port, m, u, b, hd);
 const bdir = () => path.join(dir, 'backups');
-const workers = () => app.db.prepare('SELECT staff_id FROM workers ORDER BY staff_id').all().map(r => r.staff_id);
+const employees = () => app.db.prepare('SELECT staff_id FROM employees ORDER BY staff_id').all().map(r => r.staff_id);
 const NAME = /^rostr-\d{4}-\d{2}-\d{2}_\d{6}(-manual|-pre-restore)?(-\d+)?\.db$/;
 
 test('an automatic backup is made at start; the list shows name, size, created_at, kind', async () => {
@@ -68,7 +68,7 @@ test('bad names are refused: path tricks, wrong pattern, missing file', async ()
     assert.equal((await call_('rostr-2020-01-01_000000.db')).status, 404, 'right pattern, no such file');
   }
   assert.equal((await as(admin, 'POST', '/api/backups/../x/restore', {})).status, 404);
-  assert.equal(workers().length, 0);
+  assert.equal(employees().length, 0);
 });
 
 test('download returns the file after the name check', async () => {
@@ -81,16 +81,16 @@ test('download returns the file after the name check', async () => {
 });
 
 test('restore: pre-restore backup, exact data back (with uncheckpointed WAL), sessions gone, recovery code rotated, no restart', async () => {
-  await as(admin, 'POST', '/api/workers', { staff_id: 'A1', name: 'Alpha' });
+  await as(admin, 'POST', '/api/employees', { staff_id: 'A1', name: 'Alpha' });
   const kept = (await as(admin, 'POST', '/api/backups')).json.name;
-  await as(admin, 'POST', '/api/workers', { staff_id: 'B2', name: 'Beta' });
+  await as(admin, 'POST', '/api/employees', { staff_id: 'B2', name: 'Beta' });
   await as(admin, 'POST', '/api/sites', { name: 'After' });
   assert.equal(app.db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
   assert.ok(fs.existsSync(path.join(dir, 'rostr.db-wal')), 'the WAL is open');
   const other = (await as(admin, 'POST', '/api/users', { username: 'second', full_name: 'Second', role: 'viewer', password: 'second pass 1' })).json;
   const sec = await h.login(port, 'second', 'second pass 1');
   const oldHash = app.db.prepare("SELECT value FROM settings WHERE key = 'recovery_hash'").get().value;
-  assert.deepEqual(workers(), ['A1', 'B2']);
+  assert.deepEqual(employees(), ['A1', 'B2']);
 
   const r = await as(admin, 'POST', `/api/backups/${kept}/restore`, {});
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -99,16 +99,16 @@ test('restore: pre-restore backup, exact data back (with uncheckpointed WAL), se
   assert.match(r.json.recovery_code, /^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/);
   assert.notEqual(app.db.prepare("SELECT value FROM settings WHERE key = 'recovery_hash'").get().value, oldHash);
 
-  assert.deepEqual(workers(), ['A1'], 'exactly the backup data, nothing from the WAL');
+  assert.deepEqual(employees(), ['A1'], 'exactly the backup data, nothing from the WAL');
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM sites').get().n, 0);
   assert.equal(app.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM users WHERE id = ?').get(other.id).n, 0, 'the user made after the backup is gone');
-  assert.equal((await as(sec, 'GET', '/api/workers')).status, 401, 'old sessions are gone');
-  assert.equal((await as(admin, 'GET', '/api/workers')).status, 200, "the caller's own session was kept");
-  assert.equal((await as(admin, 'GET', '/api/workers')).json.total, 1);
+  assert.equal((await as(sec, 'GET', '/api/employees')).status, 401, 'old sessions are gone');
+  assert.equal((await as(admin, 'GET', '/api/employees')).status, 200, "the caller's own session was kept");
+  assert.equal((await as(admin, 'GET', '/api/employees')).json.total, 1);
   // pre-restore backup holds the data from before
   const pre = new DatabaseSync(path.join(bdir(), r.json.pre_restore), { readOnly: true });
-  assert.equal(pre.prepare('SELECT COUNT(*) n FROM workers').get().n, 2);
+  assert.equal(pre.prepare('SELECT COUNT(*) n FROM employees').get().n, 2);
   pre.close();
   // old recovery code fails, the new one works
   const oldCode = h.codes[0];
@@ -118,8 +118,8 @@ test('restore: pre-restore backup, exact data back (with uncheckpointed WAL), se
   admin = await h.login(port, 'admin', 'after restore pass');
   // the timer was restarted and the holder serves the new handle
   assert.ok(app.timer, 'timer restarted');
-  assert.equal((await as(admin, 'POST', '/api/workers', { staff_id: 'C3', name: 'Gamma' })).status, 201);
-  assert.deepEqual(workers(), ['A1', 'C3']);
+  assert.equal((await as(admin, 'POST', '/api/employees', { staff_id: 'C3', name: 'Gamma' })).status, 201);
+  assert.deepEqual(employees(), ['A1', 'C3']);
 });
 
 test('a caller who is not in the restored data is logged out', async () => {
@@ -128,7 +128,7 @@ test('a caller who is not in the restored data is logged out', async () => {
   const b2 = await h.login(port, 'boss2', 'boss two pass');
   const r = await as(b2, 'POST', `/api/backups/${early}/restore`, {});
   assert.equal(r.status, 200);
-  assert.equal((await as(b2, 'GET', '/api/workers')).status, 401);
+  assert.equal((await as(b2, 'GET', '/api/employees')).status, 401);
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id <> 1').get().n, 0);
 });
 
@@ -140,12 +140,12 @@ test('a backup from a newer schema is refused and nothing changes', async () => 
   const d = new DatabaseSync(f);
   d.exec('INSERT INTO schema_version (version) VALUES (999)');
   d.close();
-  const before = workers();
+  const before = employees();
   const r = await as(admin, 'POST', `/api/backups/${name}/restore`, {});
   assert.equal(r.status, 409);
   assert.equal(r.json.code, 'newer_schema');
-  assert.deepEqual(workers(), before);
+  assert.deepEqual(employees(), before);
   fs.writeFileSync(path.join(bdir(), 'rostr-2020-01-02_000000.db'), 'not a database');
   assert.equal((await as(admin, 'POST', '/api/backups/rostr-2020-01-02_000000.db/restore', {})).status, 400);
-  assert.deepEqual(workers(), before);
+  assert.deepEqual(employees(), before);
 });

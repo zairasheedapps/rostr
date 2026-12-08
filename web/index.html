@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rostr</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/rostr.css">
+</head>
+<body>
+<script src="js/theme.js"></script>
+
+<!-- Setup, sign in and recovery draw themselves into this card screen -->
+<main class="login-screen" id="authScreen" hidden></main>
+
+<div class="container" id="mainApp">
+  <header class="header">
+    <div class="header-left">
+      <img src="logo.svg" class="header-logo" alt="">
+      <div><h1>Rostr</h1><div class="date" id="todayLabel"></div></div>
+    </div>
+    <input class="search" id="globalSearch" type="search" placeholder="Search employees, sites…" aria-label="Search employees, sites">
+    <div class="user-info">
+      <div class="user-details"><div class="user-name" id="userName"></div><div class="user-role" id="userRole"></div></div>
+      <button type="button" class="dark-mode-btn" id="darkBtn" aria-label="Dark mode" aria-pressed="false">🌙</button>
+      <button type="button" class="logout-btn" id="lockBtn">Lock</button>
+    </div>
+  </header>
+  <nav class="tab-bar-row" aria-label="Main">
+    <div class="tabs" id="tabs"></div>
+    <button type="button" class="tab-refresh-btn" id="refreshBtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg> Refresh</button>
+  </nav>
+  <main class="content"><div id="contentArea"></div></main>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>

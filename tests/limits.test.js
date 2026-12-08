@@ -28,21 +28,21 @@ function bulk(sql, rows) {
 
 test('record limits answer 409 limit_reached with the limit', async () => {
   const now = 'x';
-  bulk('INSERT INTO workers (staff_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', Array.from({ length: 5000 }, (_, i) => ['L' + i, 'W', now, now]));
-  let r = await as(admin, 'POST', '/api/workers', { staff_id: 'over', name: 'Over' });
+  bulk('INSERT INTO employees (staff_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', Array.from({ length: 5000 }, (_, i) => ['L' + i, 'W', now, now]));
+  let r = await as(admin, 'POST', '/api/employees', { staff_id: 'over', name: 'Over' });
   assert.equal(r.status, 409); assert.equal(r.json.code, 'limit_reached'); assert.equal(r.json.limit, 5000);
-  app.db.prepare("UPDATE workers SET deleted_at = 'x' WHERE staff_id = 'L1'").run(); // a deleted worker frees a slot
-  assert.equal((await as(admin, 'POST', '/api/workers', { staff_id: 'over', name: 'Over' })).status, 201);
-  assert.equal((await as(admin, 'POST', '/api/workers/' + app.db.prepare("SELECT id FROM workers WHERE staff_id = 'L1'").get().id + '/restore')).json.code, 'limit_reached');
+  app.db.prepare("UPDATE employees SET deleted_at = 'x' WHERE staff_id = 'L1'").run(); // a deleted employee frees a slot
+  assert.equal((await as(admin, 'POST', '/api/employees', { staff_id: 'over', name: 'Over' })).status, 201);
+  assert.equal((await as(admin, 'POST', '/api/employees/' + app.db.prepare("SELECT id FROM employees WHERE staff_id = 'L1'").get().id + '/restore')).json.code, 'limit_reached');
 
   bulk('INSERT INTO sites (name, created_at, updated_at) VALUES (?, ?, ?)', Array.from({ length: 500 }, (_, i) => ['S' + i, now, now]));
   r = await as(admin, 'POST', '/api/sites', { name: 'Over' });
   assert.deepEqual([r.status, r.json.code, r.json.limit], [409, 'limit_reached', 500]);
 
-  const have = app.db.prepare("SELECT COUNT(*) n FROM fields WHERE entity = 'worker'").get().n;
-  bulk("INSERT INTO fields (entity, key, label, type, sort, created_at, updated_at) VALUES ('worker', ?, ?, 'text', ?, 'x', 'x')",
+  const have = app.db.prepare("SELECT COUNT(*) n FROM fields WHERE entity = 'employee'").get().n;
+  bulk("INSERT INTO fields (entity, key, label, type, sort, created_at, updated_at) VALUES ('employee', ?, ?, 'text', ?, 'x', 'x')",
     Array.from({ length: 100 - have }, (_, i) => ['k' + i, 'K' + i, 100 + i]));
-  r = await as(admin, 'POST', '/api/fields/worker', { label: 'One too many', type: 'text' });
+  r = await as(admin, 'POST', '/api/fields/employee', { label: 'One too many', type: 'text' });
   assert.deepEqual([r.status, r.json.code, r.json.limit], [409, 'limit_reached', 100]);
   assert.equal((await as(admin, 'POST', '/api/fields/site', { label: 'Other entity', type: 'text' })).status, 201, 'the limit is per entity');
 
@@ -107,23 +107,23 @@ async function xlsx(rows) {
 test('the guard accepts a normal xlsx and the import route refuses a bomb', async () => {
   const entries = zip.read(await xlsx([['Staff ID', 'Name'], ['1', 'A']]));
   assert.ok(entries.some(e => e.name === 'xl/workbook.xml'));
-  const r = await as(admin, 'POST', '/api/import/workers/preview', { file: (await xlsx([['Staff ID', 'Name'], ['ok1', 'Fine']])).toString('base64') });
+  const r = await as(admin, 'POST', '/api/import/employees/preview', { file: (await xlsx([['Staff ID', 'Name'], ['ok1', 'Fine']])).toString('base64') });
   assert.equal(r.status, 200);
-  const b = await as(admin, 'POST', '/api/import/workers/preview', { file: mk([{ name: 'a', comp: bomb(60), claim: 1 }]).toString('base64') });
+  const b = await as(admin, 'POST', '/api/import/employees/preview', { file: mk([{ name: 'a', comp: bomb(60), claim: 1 }]).toString('base64') });
   assert.equal(b.status, 400); assert.equal(b.json.code, 'bad_file');
 });
 
 test('an import over 5000 rows is refused with 400', async () => {
   const rows = [['Staff ID', 'Name'], ...Array.from({ length: 5001 }, (_, i) => ['R' + i, 'Row'])];
   const file = (await xlsx(rows)).toString('base64');
-  const r = await as(admin, 'POST', '/api/import/workers/preview', { file });
+  const r = await as(admin, 'POST', '/api/import/employees/preview', { file });
   assert.equal(r.status, 400); assert.match(r.json.error, /5000 rows/);
-  const ok = await as(admin, 'POST', '/api/import/workers/preview', { file: (await xlsx(rows.slice(0, 5001))).toString('base64') });
+  const ok = await as(admin, 'POST', '/api/import/employees/preview', { file: (await xlsx(rows.slice(0, 5001))).toString('base64') });
   assert.equal(ok.status, 200, '5000 data rows plus the header is allowed');
 });
 
 test('a supervisor import that needs a new field, site or list value gets 400 needs_manager', async () => {
-  app.db.exec("DELETE FROM events; DELETE FROM workers; DELETE FROM sites; DELETE FROM fields WHERE key LIKE 'k%' AND builtin = 0"); // back under the limits
+  app.db.exec("DELETE FROM events; DELETE FROM employees; DELETE FROM sites; DELETE FROM fields WHERE key LIKE 'k%' AND builtin = 0"); // back under the limits
   const mkUser = await as(admin, 'POST', '/api/users', { username: 'sup', full_name: 'Sup', role: 'supervisor', password: 'supervisor pass' });
   assert.equal(mkUser.status, 201);
   const sup = await h.login(port, 'sup', 'supervisor pass');
@@ -132,7 +132,7 @@ test('a supervisor import that needs a new field, site or list value gets 400 ne
   // known to the system already, so a supervisor may use it
   await as(admin, 'POST', '/api/lists/shifts', { value: 'Day' });
   const known = await xlsx([['Staff ID', 'Name', 'Shift'], ['N1', 'Known', 'Day']]);
-  const okRes = await as(sup, 'POST', '/api/import/workers/commit', { file: known.toString('base64'), mode: 'create', mapping: { ...base, Shift: core('shift') } });
+  const okRes = await as(sup, 'POST', '/api/import/employees/commit', { file: known.toString('base64'), mode: 'create', mapping: { ...base, Shift: core('shift') } });
   assert.equal(okRes.status, 200, JSON.stringify(okRes.json));
   assert.equal(okRes.json.created, 1);
 
@@ -143,15 +143,15 @@ test('a supervisor import that needs a new field, site or list value gets 400 ne
   ];
   for (const [label, rows, mapping, key] of cases) {
     const file = (await xlsx(rows)).toString('base64');
-    const r = await as(sup, 'POST', '/api/import/workers/commit', { file, mode: 'create', mapping });
+    const r = await as(sup, 'POST', '/api/import/employees/commit', { file, mode: 'create', mapping });
     assert.equal(r.status, 400, label);
     assert.equal(r.json.code, 'needs_manager');
     assert.ok(r.json.needs[key].length === 1, label);
-    assert.equal((await as(admin, 'GET', `/api/workers?q=${rows[1][0]}`)).json.total, 0, 'nothing was imported: ' + label);
+    assert.equal((await as(admin, 'GET', `/api/employees?q=${rows[1][0]}`)).json.total, 0, 'nothing was imported: ' + label);
     const created = { new_fields: "SELECT COUNT(*) n FROM fields WHERE key = 'hobby'", new_sites: "SELECT COUNT(*) n FROM sites WHERE name = 'Brand New Site'",
       new_list_values: "SELECT COUNT(*) n FROM lists WHERE value = 'Graveyard'" }[key];
     assert.equal(app.db.prepare(created).get().n, 0, 'rolled back: ' + label);
-    const m = await as(admin, 'POST', '/api/import/workers/commit', { file, mode: 'create', mapping });
+    const m = await as(admin, 'POST', '/api/import/employees/commit', { file, mode: 'create', mapping });
     assert.equal(m.status, 200, `a manager may: ${label} ${JSON.stringify(m.json)}`);
   }
 });

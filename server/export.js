@@ -11,7 +11,7 @@ const leaves = require('./leaves');
 const calendar = require('./calendar');
 const { openSlots } = require('./working');
 
-// Worker core columns that go out and come back in (replacement links stay out).
+// Employee core columns that go out and come back in (replacement links stay out).
 const XLSX_CORE = ['staff_id', 'name', 'status', 'site_id', 'position', 'shift', 'vendor', 'joining_date', 'last_working_date'];
 
 const date = (s) => (s ? new Date(s + 'T00:00:00Z') : null); // real date cell (UTC midnight)
@@ -31,8 +31,8 @@ async function finish(wb, name) {
   return { name, buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
 }
 
-async function workers(db, qs) {
-  const schema = fields.schema(db, 'worker');
+async function employees(db, qs) {
+  const schema = fields.schema(db, 'employee');
   const core = XLSX_CORE.map(k => schema.core.find(d => d.key === k));
   const custom = schema.custom.filter(f => f.show_export);
   const sites = siteNames(db);
@@ -43,7 +43,7 @@ async function workers(db, qs) {
   const items = [];
   for (let n = 1; ; n++) {
     page.set('page', String(n));
-    const r = records.list(db, 'worker', page);
+    const r = records.list(db, 'employee', page);
     items.push(...r.items);
     if (!r.items.length || items.length >= r.total) break;
   }
@@ -60,21 +60,21 @@ async function workers(db, qs) {
     }),
   ]);
   const wb = new ExcelJS.Workbook();
-  sheet(wb, 'Workers', [...core.map(d => d.label), ...custom.map(f => f.label)], rows);
-  return finish(wb, `workers-${today()}.xlsx`);
+  sheet(wb, 'Employees', [...core.map(d => d.label), ...custom.map(f => f.label)], rows);
+  return finish(wb, `employees-${today()}.xlsx`);
 }
 
 async function daily(db, qs) {
   const log = attendance.dailyLog(db, qs);
   const sites = siteNames(db);
-  const schema = fields.schema(db, 'worker').core;
+  const schema = fields.schema(db, 'employee').core;
   const label = (k) => schema.find(d => d.key === k).label;
-  const rows = log.rows.map(r => [r.worker.staff_id, r.worker.name, sites.get(r.worker.site_id) ?? null, r.worker.position, r.worker.shift, r.state, r.remark]);
+  const rows = log.rows.map(r => [r.employee.staff_id, r.employee.name, sites.get(r.employee.site_id) ?? null, r.employee.position, r.employee.shift, r.state, r.remark]);
   const wb = new ExcelJS.Workbook();
   sheet(wb, 'Daily log', [label('staff_id'), label('name'), label('site_id'), label('position'), label('shift'), 'State', 'Remark'], rows);
   const per = new Map();
   for (const r of log.rows) {
-    const site = sites.get(r.worker.site_id) ?? '';
+    const site = sites.get(r.employee.site_id) ?? '';
     if (!per.has(site)) per.set(site, { total: 0, present: 0, absent: 0, leave: 0 });
     const t = per.get(site);
     t.total++;
@@ -93,11 +93,11 @@ async function month(db, qs) {
   for (let d = m + '-01'; d.startsWith(m); d = addDays(d, 1)) days.push(d);
   const cal = calendar.load(db);
   const sites = siteNames(db);
-  const people = new Map(); // worker id -> { w, codes }
+  const people = new Map(); // employee id -> { w, codes }
   days.forEach((D, i) => {
     for (const r of attendance.rowsFor(db, D)) {
-      if (!people.has(r.worker.id)) people.set(r.worker.id, { w: r.worker, codes: Array(days.length).fill('') });
-      people.get(r.worker.id).codes[i] = CODE[r.state] || (cal.off(D) ? 'O' : ''); // unmarked on a working day stays blank
+      if (!people.has(r.employee.id)) people.set(r.employee.id, { w: r.employee, codes: Array(days.length).fill('') });
+      people.get(r.employee.id).codes[i] = CODE[r.state] || (cal.off(D) ? 'O' : ''); // unmarked on a working day stays blank
     }
   });
   const site = (w) => sites.get(w.site_id) || '';
@@ -117,7 +117,7 @@ const MP_COLS = [['Required', 'required'], ['Active', 'active'], ['On leave', 'o
 async function manpowerExport(db, qs) {
   const mp = manpower.manpower(db, qs);
   const sites = siteNames(db);
-  const schema = fields.schema(db, 'worker').core;
+  const schema = fields.schema(db, 'employee').core;
   const label = (k) => schema.find(d => d.key === k).label;
   const wb = new ExcelJS.Workbook();
   sheet(wb, 'Manpower', [label('site_id'), label('position'), ...MP_COLS.map(c => c[0])], [
@@ -125,18 +125,18 @@ async function manpowerExport(db, qs) {
     ['Total', null, ...MP_COLS.map(c => mp.total[c[1]])],
   ]);
   sheet(wb, 'Open slots', [label('staff_id'), label('name'), label('status'), label('site_id'), label('position'), label('last_working_date'), 'Days vacant'],
-    openSlots(db, mp.date).map(s => [s.worker.staff_id, s.worker.name, s.worker.status, sites.get(s.site_id) ?? null, s.position, date(s.last_working_date), s.days_vacant]));
+    openSlots(db, mp.date).map(s => [s.employee.staff_id, s.employee.name, s.employee.status, sites.get(s.site_id) ?? null, s.position, date(s.last_working_date), s.days_vacant]));
   return finish(wb, `manpower-${mp.date}.xlsx`);
 }
 
 async function leavesExport(db, qs) {
-  const schema = fields.schema(db, 'worker').core;
+  const schema = fields.schema(db, 'employee').core;
   const label = (k) => schema.find(d => d.key === k).label;
   const wb = new ExcelJS.Workbook();
   sheet(wb, 'Leaves', [label('staff_id'), label('name'), 'Type', 'From', 'To', 'Days', 'Working days', 'Status', 'Reason'],
-    leaves.list(db, qs).map(l => [l.worker_staff_id, l.worker_name, l.type, date(l.from_date), date(l.to_date), l.days, l.working_days, l.status, l.reason]));
+    leaves.list(db, qs).map(l => [l.employee_staff_id, l.employee_name, l.type, date(l.from_date), date(l.to_date), l.days, l.working_days, l.status, l.reason]));
   const from = qs.get('from'), to = qs.get('to');
   return finish(wb, `leaves${from ? '-' + from : ''}${to ? '-to-' + to : ''}.xlsx`);
 }
 
-module.exports = { workers, daily, month, manpower: manpowerExport, leaves: leavesExport, XLSX_CORE };
+module.exports = { employees, daily, month, manpower: manpowerExport, leaves: leavesExport, XLSX_CORE };
