@@ -17,17 +17,9 @@
     el: null, opener: null, saving: false, columnsOpen: false,
   };
 
-  const canWrite = () => me && me.user && me.user.role !== 'viewer';
-  const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const siteName = (id) => (st.sites.find(s => s.id === id) || {}).name || '';
   const statusOf = (v) => st.statuses.find(s => s.value === v) || { value: v, label: v, group: 'inactive' };
   const customDefs = () => (st.schema ? st.schema.custom : []);
-  const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const fmtDate = (d) => {
-    if (!d) return '';
-    const t = new Date(d.slice(0, 10) + 'T00:00:00');
-    return isNaN(t) ? d : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  };
   const show = (def, v) => {
     if (v === null || v === undefined || v === '') return '';
     if (def.type === 'date') return fmtDate(v);
@@ -452,7 +444,7 @@
       const msg = key === 'site_id' ? `Moved ${n} employee${n === 1 ? '' : 's'} to ${label}` : `Set ${n} employee${n === 1 ? '' : 's'} to ${label}`;
       st.undo = { token: r.undo_token, expires: Date.parse(r.undo_expires_at) }; // the selection stays, for a second action
       await load(); render();
-      toast(msg, 'success', true);
+      toastE(msg, 'success', true);
     } catch (e) { toast(e.message, 'error'); }
   }
 
@@ -512,16 +504,6 @@
     undo: runUndo,
   };
 
-  // toast(msg, kind, withUndo): one toast at a time, role=status so screen readers hear it.
-  function toast(msg, kind = 'success', withUndo = false) {
-    let t = document.getElementById('toast');
-    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
-    clearTimeout(t._hide);
-    t.className = `toast ${kind} active${withUndo ? ' ux-toast' : ''}`;
-    t.innerHTML = `<span aria-hidden="true">${kind === 'error' ? '⚠️' : '✅'}</span> ${esc(msg)}` +
-      (withUndo ? ` <button type="button" class="undo">Undo</button> <span class="s">(Ctrl + Z)</span>` : '');
-    const u = t.querySelector('.undo'); if (u) u.onclick = (ev) => { ev.stopPropagation(); t.classList.remove('active'); runUndo(); };
-    t.onclick = () => t.classList.remove('active');
-    t._hide = setTimeout(() => t.classList.remove('active'), withUndo ? 12000 : 5000);
-  }
+  // withUndo: the toast's Undo runs this screen's undo
+  const toastE = (msg, kind = 'success', withUndo = false) => toast(msg, kind, withUndo ? runUndo : null);
 })();

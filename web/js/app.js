@@ -7,6 +7,55 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 let me = null;      // GET /api/me
+
+// Shared by the screens in web/screens/.
+const role = () => (me && me.user ? me.user.role : 'viewer');
+const canWrite = () => role() === 'manager' || role() === 'supervisor'; // daily log, leave, employees
+const isManager = () => role() === 'manager';                          // requirements, settings
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; // local calendar date, never UTC
+const todayIso = () => isoOf(new Date());
+const addDaysIso = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return isoOf(d); };
+const dateOf = (iso) => new Date(String(iso).slice(0, 10) + 'T00:00:00');
+const fmtDate = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => {
+  if (!d) return '';
+  const t = dateOf(d);
+  return isNaN(t) ? d : t.toLocaleDateString('en-GB', opts);
+};
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// One toast at a time, role=status so screen readers hear it. onUndo adds an Undo button.
+function toast(msg, kind = 'success', onUndo = null) {
+  let t = document.getElementById('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  clearTimeout(t._hide);
+  t.className = `toast ${kind} active${onUndo ? ' ux-toast' : ''}`;
+  t.innerHTML = `<span aria-hidden="true">${kind === 'error' ? '⚠️' : '✅'}</span> ${esc(msg)}` +
+    (onUndo ? ` <button type="button" class="undo">Undo</button> <span class="s">(Ctrl + Z)</span>` : '');
+  const u = t.querySelector('.undo'); if (u) u.onclick = (ev) => { ev.stopPropagation(); t.classList.remove('active'); onUndo(); };
+  t.onclick = () => t.classList.remove('active');
+  t._hide = setTimeout(() => t.classList.remove('active'), onUndo ? 12000 : 5000);
+}
+
+// Loads a screen's data, then draws it; a failed load shows the error instead.
+async function loadInto(el, load, render) {
+  try { await load(); } catch (e) {
+    if (el.isConnected) el.innerHTML = `<div class="error-message show" role="alert">${esc(e.message)}</div>`;
+    return;
+  }
+  if (el.isConnected) render();
+}
+
+// Every live employee, all pages.
+async function allEmployees() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const r = await api('GET', `/api/employees?size=500&page=${page}&sort=name`);
+    all.push(...r.items);
+    if (all.length >= r.total || !r.items.length) return all;
+  }
+}
 let mode = 'local'; // 'local' or 'hosted'
 
 async function api(method, url, body) {
@@ -19,7 +68,7 @@ async function api(method, url, body) {
   if (!r.ok) {
     if (r.status === 401 && data.code === 'unauthorized' && me) { me = null; showSignIn(); } // session ended mid-use
     const e = new Error(cap(data.error || 'Something went wrong. Try again.'));
-    e.status = r.status; e.code = data.code;
+    e.status = r.status; e.code = data.code; e.data = data; // data keeps extras such as the clashing leave on a 409
     throw e;
   }
   return data;
