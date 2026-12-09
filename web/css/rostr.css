@@ -1,6 +1,5 @@
-/* Rostr design system v2 (owner, 2026-12-07): the core look.
-   base.css holds the core look. This file only adds the few pieces Rostr screens
-   need using the same tokens. Dark mode = body.dark-mode. */
+/* Rostr design system v2 (owner, 2026-12-07). base.css, plugins.css and settings-rows.css hold the core look.
+   This file only adds the pieces Rostr screens need, using the same tokens. Dark mode = body.dark-mode. */
 @import url('base.css');
 @import url('plugins.css');
 @import url('settings-rows.css');
@@ -78,7 +77,7 @@ td.name { color: var(--gray-900); font-weight: 600; }
 .notice { background: var(--warning-light); color: var(--warning); padding: 12px 16px; border-radius: var(--r-sm); border-left: 3px solid currentColor; font-size: 13px; font-weight: 500; }
 .notice.info { background: var(--info-light); color: var(--info); }
 
-/* mockup dark fixes: remap the fixed light colours written inline (same idea as the attribute rules in base.css) */
+/* mockup dark fixes: remap fixed light colours written inline (same idea as the attribute rules in base.css) */
 body.dark-mode [style*="background:#fff;"] { background: var(--white) !important; }
 body.dark-mode [style*="background:white;"] { background: var(--white) !important; }
 body.dark-mode [style*="background:#F8F5FF;"] { background: var(--purple-light) !important; }
