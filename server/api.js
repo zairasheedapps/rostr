@@ -22,6 +22,7 @@ const views = require('./views');
 const bulk = require('./bulk');
 const sample = require('./sample');
 const { dayReport } = require('./report');
+const photos = require('./photos');
 
 const BODY_LIMIT = 1024 * 1024;
 const IMPORT_LIMIT = 14 * 1024 * 1024; // a 10 MB xlsx is about 13.4 MB as base64 JSON
@@ -103,6 +104,9 @@ for (const w of ['employees', 'employee']) {
     records.get(c.db, 'employee', c.p.id, { includeDeleted: true }); // 404 for an unknown employee
     return [200, events.list(c.db, Number(c.p.id))];
   });
+  on('GET', `/api/${w}/:id/photo`, 'any', c => { const { mime, buffer } = photos.get(c.db, c.p.id); return [200, buffer, null, mime]; });
+  on('PUT', `/api/${w}/:id/photo`, 'write', c => [200, photos.put(c.db, c.p.id, c.body)]);
+  on('DELETE', `/api/${w}/:id/photo`, 'write', c => [200, photos.remove(c.db, c.p.id)]);
 }
 
 on('POST', '/api/employees/bulk', 'write', c => [200, bulk.update(c.db, c.user.id, c.body)]);
@@ -178,7 +182,9 @@ function parseBody(text, req) {
 
 function send(res, status, obj, filename, type) {
   if (Buffer.isBuffer(obj)) {
-    res.writeHead(status, { 'content-type': type, 'content-disposition': `attachment; filename="${filename}"` });
+    // No filename: shown in the page (a photo); with one: a download.
+    res.writeHead(status, filename ? { 'content-type': type, 'content-disposition': `attachment; filename="${filename}"` }
+      : { 'content-type': type, 'cache-control': 'private, max-age=86400' }); // photo URLs carry ?v=photo_at, so a new photo is a new URL
     return res.end(obj);
   }
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });

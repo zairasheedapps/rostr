@@ -13,8 +13,8 @@ test('1. migrations run twice; data persists after reopening', () => {
   db.close();
   db = open(dir);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sites').get().n, 1);
-  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 6);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 6);
+  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 7);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 7);
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
   assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout, 5000);
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
@@ -53,7 +53,7 @@ test('migrations 2 to 4 on a phase 1 database keeps the data and adds the new pa
   old.close();
 
   const db = open(dir);
-  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 6);
+  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 7);
   const w = db.prepare('SELECT * FROM employees').get();
   assert.deepEqual([w.staff_id, w.status, w.site_id, w.position, w.replaces_id, w.no_replacement_needed], ['A1', 'on_leave', 1, 'Welder', null, 0]);
   assert.equal(db.prepare("SELECT meta FROM lists WHERE value = 'Day'").get().meta, '{}');
@@ -63,7 +63,7 @@ test('migrations 2 to 4 on a phase 1 database keeps the data and adds the new pa
   db.close();
   const again = open(dir); // reopening runs nothing twice
   assert.equal(again.prepare("SELECT COUNT(*) n FROM lists WHERE list = 'leave_types'").get().n, 5);
-  assert.equal(again.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 6);
+  assert.equal(again.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 7);
   again.close();
 });
 
@@ -87,7 +87,7 @@ test('migration 4 renames workers to employees and keeps every row', () => {
   old.close();
 
   const db = open(dir);
-  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 6);
+  assert.equal(db.prepare('SELECT MAX(version) v FROM schema_version').get().v, 7);
   const names = db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL").all().map(r => r.name);
   assert.deepEqual(names.filter(n => /worker/i.test(n)), []);
   for (const n of ['employees', 'employees_staff_id_live', 'employees_site', 'employees_replaces', 'leaves_employee', 'events_employee']) assert.ok(names.includes(n), n);

@@ -32,6 +32,7 @@ function shape(entity, row, activeKeys) {
   const custom = JSON.parse(row.custom);
   out.custom = activeKeys ? Object.fromEntries(Object.entries(custom).filter(([k]) => activeKeys.has(k))) : custom;
   out.created_at = row.created_at; out.updated_at = row.updated_at; out.deleted_at = row.deleted_at;
+  if (entity === 'employee') out.photo_at = row.photo_at || null;
   return out;
 }
 

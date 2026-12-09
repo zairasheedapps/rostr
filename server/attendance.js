@@ -24,7 +24,7 @@ const getRec = (db, employeeId, D) => db.prepare('SELECT * FROM attendance WHERE
 function rowsFor(db, D) {
   const byId = new Map(workingOn(db, D).map(w => [w.id, w]));
   const recs = new Map(db.prepare('SELECT * FROM attendance WHERE date = ?').all(D).map(r => [r.employee_id, r]));
-  const extra = db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift FROM employees w
+  const extra = db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift, w.photo_at FROM employees w
     JOIN attendance a ON a.employee_id = w.id WHERE a.date = ? AND w.deleted_at IS NULL`).all(D);
   for (const w of extra) if (!byId.has(w.id)) byId.set(w.id, w);
   const sites = new Map(db.prepare('SELECT id, name FROM sites').all().map(s => [s.id, s.name]));
@@ -32,7 +32,7 @@ function rowsFor(db, D) {
   return [...byId.values()].map((w) => {
     const rec = recs.get(w.id);
     return {
-      employee: { id: w.id, staff_id: w.staff_id, name: w.name, site_id: w.site_id, position: w.position, shift: w.shift },
+      employee: { id: w.id, staff_id: w.staff_id, name: w.name, site_id: w.site_id, position: w.position, shift: w.shift, photo_at: w.photo_at || null },
       state: onLeave.has(w.id) ? 'leave' : rec ? rec.status : 'unmarked',
       status: rec ? rec.status : null, remark: rec ? rec.remark : null, source: rec ? rec.source : null,
       _site: sites.get(w.site_id) || '',
@@ -90,7 +90,7 @@ function post(db, b) {
         if (absent.has(w.id)) continue;
         if (onLeave.has(w.id)) { counts.leave++; continue; }
         const rec = getRec(db, w.id, D);
-        if (rec && rec.source === 'manual') { counts.unchanged++; continue; }
+        if (rec && (rec.source === 'manual' || b.only_unmarked === true)) { counts.unchanged++; continue; } // only_unmarked: fill the gaps, keep every saved mark
         save(db, w.id, D, 'present', null, 'daily_log');
         counts.present++;
       }

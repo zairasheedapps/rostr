@@ -171,3 +171,12 @@ test('matcher through the API function: matches against that date\'s rows and wr
   h.throwsHttp(() => att.match(db, { date: D, text: 5 }), 400);
   db.close();
 });
+
+test('daily log: only_unmarked marks the rest present and keeps every saved mark', () => {
+  const { db, P } = setup();
+  att.post(db, { date: D, absent: [{ employee_id: P.P1, remark: 'Sick' }] }); // a daily_log absent, not hand-edited
+  att.edit(db, String(P.P2), D, { status: 'absent' });
+  const out = att.post(db, { date: D, absent: [], present_rest: true, only_unmarked: true });
+  assert.equal(out.present, 2); // P3 and P5
+  assert.deepEqual(recs(db).map(r => [r.s, r.status]), [['P1', 'absent'], ['P2', 'absent'], ['P3', 'present'], ['P5', 'present']]);
+});

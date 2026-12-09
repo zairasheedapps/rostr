@@ -100,6 +100,12 @@ CREATE TABLE saved_views (
 `, `
 -- 6: date fields can warn ahead. remind_days = how many days before the date it shows under Needs attention (null = off).
 ALTER TABLE fields ADD COLUMN remind_days INTEGER;
+`, `
+-- 7: one photo per employee, kept in the database so backups and workspace exports carry it. photo_at changes on every
+-- upload, so the page can ask for the new picture (?v=photo_at).
+ALTER TABLE employees ADD COLUMN photo_at TEXT;
+CREATE TABLE photos (employee_id INTEGER PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.

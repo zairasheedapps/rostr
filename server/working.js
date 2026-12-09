@@ -5,7 +5,7 @@ const { today, diffDays } = require('./dates');
 // Working on D: group working, or offboarded until its last working date (inclusive); joined by D.
 // An offboarded employee with no last working date never matches (NULL >= ? is not true).
 function workingOn(db, D) {
-  return db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift, w.joining_date, w.last_working_date
+  return db.prepare(`SELECT w.id, w.staff_id, w.name, w.site_id, w.position, w.shift, w.joining_date, w.last_working_date, w.photo_at
     FROM employees w JOIN statuses s ON s.value = w.status
     WHERE w.deleted_at IS NULL AND (w.joining_date IS NULL OR w.joining_date <= ?)
       AND ((s."group" = 'working' AND (w.last_working_date IS NULL OR w.last_working_date >= ?))
