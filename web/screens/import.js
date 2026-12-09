@@ -130,7 +130,7 @@
         <label class="imp-check"><input type="checkbox" id="skipBad"${st.skipBad ? ' checked' : ''}> Skip ${bad === 1 ? 'this row' : `these ${bad} rows`} and import the rest</label>
         <p class="s">Or fix them in Excel, save, and choose the file again.</p></div>` : ''}
       ${rows.length && shown.length ? `<div class="iepanel imp-card"><h3>How the first rows will look</h3>
-        <div class="preview-table-wrap"><table class="preview-table imp-t"><thead><tr>${shown.map(h => `<th scope="col">${esc(st.choice[h] === 'new_field' ? h : fieldLabel(st.choice[h]))}</th>`).join('')}</tr></thead><tbody>
+        <div class="preview-table-wrap"><table class="preview-table imp-t imp-prev"><thead><tr>${shown.map(h => `<th scope="col">${esc(st.choice[h] === 'new_field' ? h : fieldLabel(st.choice[h]))}</th>`).join('')}</tr></thead><tbody>
         ${rows.map(x => `<tr>${shown.map(h => `<td>${esc(x[h] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
       <div class="imp-bar"><div class="grow"><strong>${[`${r.created} new`, r.updated && `${r.updated} updated`, r.kept && `${r.kept} left as they are`, bad && `${bad} skipped`].filter(Boolean).join(', ')}.</strong>${extra.length ? ` New: ${esc(extra.join(', '))}.` : ''}
         ${blocked ? '<br>Tick “Skip” above, or fix the file, to import.' : ''}</div>

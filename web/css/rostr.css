@@ -568,6 +568,8 @@ body.dark-mode .imp-tile.ok b { color: #34D399; } body.dark-mode .imp-tile.have 
 .imp-seg input:focus-visible + span { outline: 2px solid var(--purple-mid); outline-offset: 1px; }
 body.dark-mode .imp-seg input:checked + span { color: #C4B5FD; background: var(--gray-50); }
 .imp-t td, .imp-t th { white-space: normal; overflow-wrap: anywhere; }
+/* preview of many columns: one line per cell, the box scrolls sideways instead of stacking letters */
+.imp-prev td, .imp-prev th { white-space: nowrap; overflow-wrap: normal; }
 .imp-t td.bad { color: #B91C1C; font-weight: 600; } body.dark-mode .imp-t td.bad { color: #FCA5A5; }
 .imp-check { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--gray-900); cursor: pointer; }
 .imp-check input { width: 20px; height: 20px; accent-color: var(--purple); }
