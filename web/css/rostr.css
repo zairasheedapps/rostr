@@ -474,8 +474,9 @@ body.dark-mode .lv-gd.today { background: #8B6BD1; }
 body.dark-mode .mp-tile.req { background: #2d1f50; color: #C4B5FD; } body.dark-mode .mp-tile.act { background: #0a1e2e; color: #7DD3FC; }
 body.dark-mode .mp-tile.short { background: #2e0a0a; color: #FCA5A5; } body.dark-mode .mp-tile.leave { background: #2a1e00; color: #FCD34D; }
 body.dark-mode .mp-tile.ok { background: #0a2e1e; color: #34D399; }
-.mp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
-.mp-site { border-radius: 12px; border: 1px solid var(--gray-300); overflow: hidden; background: var(--white); }
+.mp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: stretch; margin-bottom: 16px; }
+.mp-site { border-radius: 12px; border: 1px solid var(--gray-300); overflow: hidden; background: var(--white); display: flex; flex-direction: column; }
+.mp-site .mp-table { flex: 1; }
 .mp-head { background: linear-gradient(135deg, #4E2A84, #6D28D9); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #fff; }
 .mp-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: #fff; overflow-wrap: anywhere; }
 .mp-head span { font-size: 12px; color: rgba(255,255,255,.75); white-space: nowrap; }
@@ -638,3 +639,7 @@ body.dark-mode .ux-bubble { background: #14352A; color: #D1FAE5; }
   body.print-report .print-only { display: block; }
   body.print-report .print-only pre { font: 14pt/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; color: #000; }
 }
+
+/* Toggles inside the sign-in card: undo .login-form's label/input styles so the switch sits beside its text. */
+.login-form .toggle-label { display: flex; align-items: center; gap: 10px; margin-bottom: 0; }
+.login-form .toggle-label input[type=checkbox] { width: 38px; height: 20px; padding: 0; border: 0; box-shadow: none; }
