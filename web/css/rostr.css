@@ -715,3 +715,39 @@ body.dark-mode .kc-ph .ini { color: #C9B8F0; }
 .dl-foot { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-top: 6px; border-radius: 16px; background: var(--white); border: 1.5px solid var(--gray-100); box-shadow: 0 -4px 20px rgba(0,0,0,.06); }
 .dl-foot .s { flex: 1; min-width: 200px; font-size: 13px; }
 
+
+/* ---------------- Plans in the employee sheet: leave, site move, status change, last working day ---------------- */
+.sheet-grid .pl-card { grid-column: 1 / -1; }
+.pl-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.pl-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9999px; border: 1.5px solid var(--gray-300); background: var(--white); font: 700 13px 'DM Sans', sans-serif; color: var(--gray-900); cursor: pointer; }
+.pl-btn:hover { border-color: var(--purple-mid); }
+.pl-btn.main { background: var(--purple); border-color: var(--purple); color: #fff; }
+.pl-btn:focus-visible { outline: 2px solid var(--purple-mid); outline-offset: 2px; }
+.pl-list { list-style: none; margin: 0; padding: 0; }
+.pl-item { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--gray-100); flex-wrap: wrap; }
+.pl-item .grow { flex: 1; min-width: 180px; }
+.pl-date { width: 56px; flex-shrink: 0; text-align: center; border-radius: 10px; background: var(--purple-light); padding: 6px 0; }
+.pl-date b { display: block; font-size: 18px; color: var(--purple); line-height: 1.1; }
+.pl-date span { font-size: 11px; font-weight: 700; color: var(--gray-500); text-transform: uppercase; }
+body.dark-mode .pl-date b { color: #C4B5FD; }
+.pl-item .t { font-weight: 700; color: var(--gray-900); font-size: 14px; overflow-wrap: anywhere; }
+.pl-item .s { font-size: 12px; color: var(--gray-500); overflow-wrap: anywhere; }
+.pl-tag { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: #DBEAFE; color: #1D4ED8; white-space: nowrap; }
+.pl-tag.ok { background: #D1FAE5; color: #047857; }
+body.dark-mode .pl-tag { background: #172554; color: #93C5FD; } body.dark-mode .pl-tag.ok { background: #0a2e1e; color: #34D399; }
+.pl-past { margin-top: 8px; }
+.pl-past summary { font-size: 13px; font-weight: 700; color: var(--purple); cursor: pointer; padding: 4px 0; }
+body.dark-mode .pl-past summary { color: #C4B5FD; }
+.pl-who { margin: 0 0 12px; }
+.pl-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.pl-types { border: 0; padding: 0; margin: 0 0 14px; }
+.pl-types legend { font-size: 13px; font-weight: 700; color: var(--gray-900); margin-bottom: 6px; padding: 0; }
+.pl-types .pl-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.pl-types .pl-chip { position: relative; cursor: pointer; }
+.pl-types .pl-chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pl-types .pl-chip span { display: block; padding: 7px 14px; border-radius: 9999px; border: 1.5px solid var(--gray-300); font-size: 13px; font-weight: 700; color: var(--gray-700); background: var(--white); }
+.pl-types .pl-chip input:checked + span { background: var(--purple); border-color: var(--purple); color: #fff; }
+.pl-types .pl-chip input:focus-visible + span { outline: 2px solid var(--purple-mid); outline-offset: 2px; }
+.pl-sum { padding: 12px 14px; border-radius: 12px; background: var(--purple-light); font-size: 13px; color: var(--gray-900); margin-bottom: 14px; }
+.pl-sum:empty { display: none; }
+.pl-sum b { font-size: 15px; }

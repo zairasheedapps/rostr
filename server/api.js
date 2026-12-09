@@ -15,6 +15,7 @@ const manpower = require('./manpower');
 const { dashboard } = require('./dashboard');
 const exporter = require('./export');
 const importer = require('./import');
+const plans = require('./plans');
 const auth = require('./auth');
 const backup = require('./backup');
 const workspace = require('./workspace');
@@ -126,6 +127,10 @@ on('POST', '/api/views', 'any', c => [201, views.create(c.db, c.user.id, c.body)
 on('PATCH', '/api/views/:id', 'any', c => [200, views.update(c.db, c.user.id, c.p.id, c.body)]);
 on('DELETE', '/api/views/:id', 'any', c => [200, views.remove(c.db, c.user.id, c.p.id)]);
 
+on('GET', '/api/employees/:id/plans', 'any', c => [200, plans.list(c.db, c.p.id)]);
+on('POST', '/api/employees/:id/plans', 'write', c => [201, plans.create(c.db, c.p.id, c.body, c.user.id)]);
+on('POST', '/api/plans/:id/cancel', 'write', c => [200, plans.cancel(c.db, c.p.id)]);
+on('POST', '/api/plans/:id/restore', 'write', c => [200, plans.restore(c.db, c.p.id)]);
 on('GET', '/api/leaves/returning', 'any', c => [200, leaves.returningSoon(c.db, c.q)]);
 on('GET', '/api/leaves', 'any', c => [200, leaves.list(c.db, c.q)]);
 on('POST', '/api/leaves', 'write', c => [201, leaves.create(c.db, c.body)]);
@@ -262,7 +267,7 @@ function createHandler(getDb, getPort, app) {
       if (!isSetup && auth.needsSetup(db)) throw httpError(409, 'setup_required', 'Setup is not done yet');
 
       const found = isSetup ? null : auth.authenticate(c);
-      if (found) { c.user = found.user; c.session = found.session; }
+      if (found) { c.user = found.user; c.session = found.session; plans.applyDue(db); } // planned changes whose day has come
       const role = typeof hit.r.role === 'function' ? hit.r.role(c) : hit.r.role;
       if (role !== 'public') {
         if (!c.user) throw httpError(401, 'unauthorized', 'Sign in first');

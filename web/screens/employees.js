@@ -302,10 +302,11 @@
     const title = (t) => { st.sheet.el.querySelector('.modal-header h2').textContent = t; };
     const seq = ++drawSeq;
     if (st.open === 'new') { title('Add employee'); return drawForm(panel, null); }
-    let e, leaves, events;
+    let e, leaves, events, plans;
     try {
-      [e, leaves, events] = await Promise.all([
+      [e, leaves, events, plans] = await Promise.all([
         api('GET', `/api/employees/${st.open}`), api('GET', `/api/leaves?employee_id=${st.open}`), api('GET', `/api/employees/${st.open}/events`),
+        api('GET', `/api/employees/${st.open}/plans`),
       ]);
     } catch (err) { panel.innerHTML = `<p class="panel-error" role="alert">${esc(err.message)}</p>`; return; }
     if (seq !== drawSeq || !panel.isConnected) return; // the user moved on
@@ -318,8 +319,9 @@
       const rows = customDefs().filter(f => f.section === sec).map(f => [f.label, show(f, e.custom[f.key])]).filter(([, v]) => v).map(([l, v]) => kv(l, v)).join('');
       return rows ? `<div class="card"><h3>${esc(st.schema.sections.length === 1 && sec === 'Details' ? 'Custom fields' : sec)}</h3>${rows}</div>` : '';
     }).join('');
-    const leaveRows = leaves.slice(-5).reverse().map(l => kv(`${l.type} · ${fmtDate(l.from_date)}${l.to_date !== l.from_date ? ' – ' + fmtDate(l.to_date) : ''} · ${l.days} day${l.days === 1 ? '' : 's'}`,
-      l.status === 'cancelled' ? 'Cancelled' : l.to_date < todayIso() ? 'Completed' : 'Approved')).join('');
+    const leaveText = (l) => `${l.type} leave · ${fmtDate(l.from_date)}${l.to_date !== l.from_date ? ' – ' + fmtDate(l.to_date) : ''}`;
+    const past = leaves.filter(l => l.status === 'approved' && l.to_date < todayIso()).reverse();
+    const pastRows = past.slice(0, 10).map(l => kv(leaveText(l), `${l.working_days} working day${l.working_days === 1 ? '' : 's'}`)).join('');
     const eventText = (v) => {
       const lab = { status: 'Status', site: 'Site', position: 'Position', shift: 'Shift' }[v.type];
       const val = (x) => v.type === 'site' ? siteName(Number(x)) || '—' : v.type === 'status' ? statusOf(x).label : (x || '—');
@@ -333,16 +335,193 @@
         <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${pills(e)}</div>
         <div class="s" style="margin-top:6px">Since ${esc(fmtDate(e.status_since))}</div></div></div>
       <div class="sheet-grid">
+        ${plansCard(e, leaves, plans.items, pastRows, past.length)}
         <div class="card"><h3>Details</h3>${details || '<p class="s">Nothing else filled in yet.</p>'}</div>
         ${sections}
-        <div class="card"><h3>Leave</h3>${leaveRows || '<p class="s">No leave on record.</p>'}</div>
         <div class="card"><h3>Timeline</h3>${timeline || '<p class="s">No history yet.</p>'}</div>
       </div>
       <div class="sheet-foot"><span class="s">↑ ↓ next employee · Esc closes</span>
         ${canWrite() ? '<button type="button" class="btn btn-success" id="panelEdit"><span aria-hidden="true">✏️</span> Edit employee</button>' : ''}</div>`;
     const pe = $('#panelEdit', panel); if (pe) pe.onclick = () => { st.mode = 'edit'; drawPanel(); };
+    bindPlans(panel, e, leaves, plans.items);
     // The redraw removed the focused button: keep focus in the sheet, so Esc and the arrows still reach it.
     if (!st.sheet.el.contains(document.activeElement)) st.sheet.el.querySelector('[data-close]').focus();
+  }
+
+  // ---------------- plans: leave, site move, status change, last working day ----------------
+  // Leave and the last working day are dated already; a site move or status change for a later day is a plan
+  // (/api/employees/:id/plans) that the server applies on that day.
+
+  const day = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+  const isOffboard = (v) => statusOf(v).group === 'offboarded';
+
+  function comingUp(e, leaves, plans) {
+    const t = todayIso(), items = [];
+    for (const l of leaves) {
+      if (l.status !== 'approved' || l.to_date < t) continue;
+      items.push({ date: l.from_date, title: `${l.type} leave · ${fmtDate(l.from_date)}${l.to_date !== l.from_date ? ' – ' + fmtDate(l.to_date) : ''}`,
+        sub: `${l.working_days} working day${l.working_days === 1 ? '' : 's'}${l.reason ? ' · ' + l.reason : ''}`, tag: l.from_date <= t ? 'On leave now' : 'Approved', ok: true, cancel: `leave:${l.id}` });
+    }
+    for (const p of plans) {
+      items.push(p.kind === 'site'
+        ? { date: p.date, title: `Moves to ${siteName(Number(p.value)) || 'another site'}`, sub: `From ${siteName(e.site_id) || 'no site'} · changes on the day by itself${p.note ? ' · ' + p.note : ''}`, tag: 'Planned', cancel: `plan:${p.id}` }
+        : { date: p.date, title: `Status becomes ${statusOf(p.value).label}`, sub: `From ${statusOf(e.status).label} · changes on the day by itself${p.note ? ' · ' + p.note : ''}`, tag: 'Planned', cancel: `plan:${p.id}` });
+    }
+    if (e.last_working_date && e.last_working_date >= t) {
+      items.push({ date: e.last_working_date, title: 'Last working day', sub: `${statusOf(e.status).label} · counts as working until this day`, tag: 'Planned' });
+    }
+    return items.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function plansCard(e, leaves, plans, pastRows, pastCount) {
+    const items = comingUp(e, leaves, plans);
+    const w = canWrite();
+    const row = (i) => {
+      const d = day(i.date);
+      return `<li class="pl-item"><div class="pl-date" aria-hidden="true"><b>${d.getUTCDate()}</b><span>${d.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}</span></div>
+        <div class="grow"><div class="t">${esc(i.title)}</div><div class="s">${esc(i.sub)}</div></div>
+        <span class="pl-tag${i.ok ? ' ok' : ''}">${esc(i.tag)}</span>
+        ${w && i.cancel ? `<button type="button" class="btn btn-small btn-ghost" data-cancel="${i.cancel}" aria-label="Cancel: ${esc(i.title)}">Cancel</button>` : ''}</li>`;
+    };
+    return `<section class="card pl-card" aria-labelledby="plH"><h3 id="plH">Plans</h3>
+      ${w ? `<div class="pl-actions">
+        <button type="button" class="pl-btn main" data-plan="leave"><span aria-hidden="true">🌴</span> Plan leave</button>
+        <button type="button" class="pl-btn" data-plan="site"><span aria-hidden="true">🔀</span> Move to another site</button>
+        <button type="button" class="pl-btn" data-plan="status"><span aria-hidden="true">🏷️</span> Change status</button>
+        <button type="button" class="pl-btn" data-plan="lastday"><span aria-hidden="true">🚪</span> Set last working day</button></div>` : ''}
+      ${items.length ? `<ul class="pl-list" aria-label="Coming up">${items.map(row).join('')}</ul>` : '<p class="s">Nothing planned.</p>'}
+      ${pastCount ? `<details class="pl-past"><summary>Past leave: ${pastCount}</summary>${pastRows}</details>` : ''}</section>`;
+  }
+
+  function bindPlans(panel, e, leaves, plans) {
+    panel.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => planSheet(b.dataset.plan, e));
+    panel.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+      const [kind, id] = b.dataset.cancel.split(':');
+      const base = kind === 'leave' ? `/api/leaves/${id}` : `/api/plans/${id}`;
+      try {
+        await api('POST', `${base}/cancel`);
+        afterPlan(kind === 'leave' ? 'Leave cancelled.' : 'Plan cancelled.', async () => { await api('POST', `${base}/restore`); });
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }
+
+  // After a save or cancel: reload the list (a change made today shows at once), redraw the sheet, offer Undo.
+  async function afterPlan(msg, undo) {
+    await load(); render(); drawPanel();
+    const run = async () => {
+      st.undoFn = null;
+      try { await undo(); await load(); render(); drawPanel(); toast('Undone.'); } catch (err) { toast(err.message, 'error'); }
+    };
+    st.undoFn = undo ? run : null; st.undo = null;
+    toast(msg, 'success', undo ? run : null);
+  }
+
+  let calendarCache = null;
+  async function offDays() {
+    if (!calendarCache) {
+      const [cal, hol] = await Promise.all([api('GET', '/api/settings/calendar'), api('GET', '/api/holidays')]);
+      calendarCache = { weekly: new Set(cal.weekly_off_days), holidays: new Map(hol.map(h => [h.date, h.name])) };
+    }
+    return calendarCache;
+  }
+
+  async function planSheet(kind, e) {
+    const t = todayIso(), tomorrow = addDaysIso(t, 1);
+    const titles = { leave: 'Plan leave', site: 'Move to another site', status: 'Change status', lastday: 'Set last working day' };
+    const dateField = (label, id, v, hint = '') => `<div class="form-group"><label for="${id}">${label}</label><input type="date" id="${id}" value="${v}" required>${hint}</div>`;
+    const opt = (pairs, sel) => pairs.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    let body;
+    if (kind === 'leave') {
+      const types = (await api('GET', '/api/lists/leave_types')).map(v => v.value);
+      body = `<fieldset class="form-group pl-types"><legend>Type</legend><div class="chips">${types.map((v, i) => `<label class="pl-chip"><input type="radio" name="plType" value="${esc(v)}"${i === 0 ? ' checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div></fieldset>
+        <div class="pl-two">${dateField('First day of leave', 'plFrom', tomorrow)}${dateField('Last day of leave', 'plTo', tomorrow)}</div>
+        <div class="pl-sum" id="plSum" role="status"></div>
+        <div class="form-group"><label for="plNote">Note <span class="s">(optional)</span></label><input id="plNote" maxlength="500"></div>`;
+    } else if (kind === 'site') {
+      const sites = st.sites.filter(s => s.id !== e.site_id).map(s => [s.id, s.name]);
+      if (!sites.length) return toast('Add another site in Settings first.', 'warning');
+      body = `<div class="form-group"><label for="plVal">New site</label><select id="plVal" required>${opt(sites)}</select></div>
+        ${dateField('From', 'plDate', tomorrow, '<p class="s" id="plWhen"></p>')}
+        <div class="form-group"><label for="plNote">Note <span class="s">(optional)</span></label><input id="plNote" maxlength="500"></div>`;
+    } else if (kind === 'status') {
+      const sts = st.statuses.filter(s => s.value !== e.status && !isOffboard(s.value)).map(s => [s.value, s.label]);
+      body = `<div class="form-group"><label for="plVal">New status</label><select id="plVal" required>${opt(sts)}</select>
+          <p class="s">To offboard, use Set last working day.</p></div>
+        ${dateField('From', 'plDate', tomorrow, '<p class="s" id="plWhen"></p>')}
+        <div class="form-group"><label for="plNote">Note <span class="s">(optional)</span></label><input id="plNote" maxlength="500"></div>`;
+    } else {
+      const sts = st.statuses.filter(s => isOffboard(s.value)).map(s => [s.value, s.label]);
+      body = `${dateField('Last working day', 'plDate', e.last_working_date || addDaysIso(t, 30), '<p class="s">They count as working up to and including this day.</p>')}
+        <div class="form-group"><label for="plVal">Reason</label><select id="plVal" required>${opt(sts, isOffboard(e.status) ? e.status : null)}</select></div>`;
+    }
+    const d = openDialog({
+      title: titles[kind], width: 560, cls: 'emp-sheet pl-sheet',
+      body: `<p class="s pl-who">${esc([e.name, e.position, siteName(e.site_id)].filter(Boolean).join(' · '))}</p><div class="error-message" id="plErr" role="alert"></div>${body}`,
+      footer: `<button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-success" id="plSave">${kind === 'leave' ? '🌴 Save leave' : 'Save'}</button>`,
+    });
+    const q = (s) => d.el.querySelector(s);
+    d.el.querySelectorAll('[data-close]').forEach(b => b.onclick = d.close);
+    const err = (m) => { const x = q('#plErr'); x.textContent = m; x.classList.toggle('show', !!m); };
+
+    // Live text under the date: how many working days a leave takes, or when a change happens.
+    const update = async () => {
+      if (kind === 'leave') {
+        const from = q('#plFrom').value, to = q('#plTo').value;
+        if (from && to && to < from) q('#plTo').value = from;
+        const f = q('#plFrom').value, tt = q('#plTo').value;
+        if (!f || !tt) return;
+        const cal = await offDays();
+        let all = 0, work = 0, hol = 0, off = 0;
+        for (let x = f; x <= tt && all < 400; x = addDaysIso(x, 1)) {
+          all++;
+          if (cal.holidays.has(x)) hol++; else if (cal.weekly.has(day(x).getUTCDay())) off++; else work++;
+        }
+        const left = [off && `${off} weekly off day${off === 1 ? '' : 's'}`, hol && `${hol} holiday${hol === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+        q('#plSum').innerHTML = `<b>${work} working day${work === 1 ? '' : 's'}</b> · ${esc(fmtDate(f))}${tt !== f ? ' – ' + esc(fmtDate(tt)) : ''}${left ? ` · ${esc(left)} not counted` : ''} · back at work after ${esc(fmtDate(tt))}`;
+      } else if (q('#plWhen')) {
+        const v = q('#plDate').value;
+        q('#plWhen').textContent = !v ? '' : v <= t ? 'Today or earlier: this changes now.' : `Changes by itself on ${fmtDate(v)}. You can cancel it until then.`;
+      }
+    };
+    d.el.querySelectorAll('input[type=date]').forEach(i => i.oninput = update);
+    update();
+
+    q('#plSave').onclick = async () => {
+      err('');
+      const note = q('#plNote') ? q('#plNote').value.trim() || null : null;
+      const btn = q('#plSave'); btn.disabled = true;
+      try {
+        if (kind === 'leave') {
+          const from = q('#plFrom').value, to = q('#plTo').value;
+          if (!from || !to) throw new Error('Choose the first and last day of leave.');
+          const l = await api('POST', '/api/leaves', { employee_id: e.id, type: d.el.querySelector('input[name=plType]:checked').value, from_date: from, to_date: to, reason: note });
+          d.close();
+          await afterPlan(`Leave saved: ${fmtDate(from)}${to !== from ? ' – ' + fmtDate(to) : ''}.`, () => api('POST', `/api/leaves/${l.id}/cancel`));
+        } else if (kind === 'lastday') {
+          const date = q('#plDate').value;
+          if (!date) throw new Error('Choose the last working day.');
+          const before = { status: e.status, last_working_date: e.last_working_date };
+          await api('PATCH', `/api/employees/${e.id}`, { status: q('#plVal').value, last_working_date: date, effective_date: t });
+          d.close();
+          await afterPlan(`Last working day set: ${fmtDate(date)}.`, () => api('PATCH', `/api/employees/${e.id}`, before));
+        } else {
+          const date = q('#plDate').value;
+          if (!date) throw new Error('Choose the day it changes.');
+          const value = kind === 'site' ? Number(q('#plVal').value) : q('#plVal').value;
+          const p = await api('POST', `/api/employees/${e.id}/plans`, { kind, value, date, note });
+          d.close();
+          if (p.result === 'done') {
+            const back = kind === 'site' ? { site_id: e.site_id } : { status: e.status };
+            await afterPlan(kind === 'site' ? `Moved to ${siteName(value)}.` : `Status changed to ${statusOf(value).label}.`, () => api('PATCH', `/api/employees/${e.id}`, back));
+          } else {
+            await afterPlan(`Planned for ${fmtDate(date)}.`, () => api('POST', `/api/plans/${p.id}/cancel`));
+          }
+        }
+      } catch (x) {
+        btn.disabled = false;
+        err(x.code === 'leave_overlap' && x.data && x.data.leave ? `This overlaps ${x.data.leave.type} leave on ${fmtDate(x.data.leave.from_date)} – ${fmtDate(x.data.leave.to_date)}.` : x.message);
+      }
+    };
   }
 
   // One input per field type; values come back in the API's own types.
@@ -450,7 +629,7 @@
     try {
       const r = await api('POST', '/api/employees/bulk', { ids, set: { [key]: value } });
       const msg = key === 'site_id' ? `Moved ${n} employee${n === 1 ? '' : 's'} to ${label}` : `Set ${n} employee${n === 1 ? '' : 's'} to ${label}`;
-      st.undo = { token: r.undo_token, expires: Date.parse(r.undo_expires_at) }; // the selection stays, for a second action
+      st.undoFn = null; st.undo = { token: r.undo_token, expires: Date.parse(r.undo_expires_at) }; // the selection stays, for a second action
       await load(); render();
       toastE(msg, 'success', true);
     } catch (e) { toast(e.message, 'error'); }
@@ -477,8 +656,9 @@
       if (st.columnsOpen) { st.columnsOpen = false; render(); $('#colBtn', st.el).focus(); }
       return; // the sheet closes itself on Esc
     }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing && st.undoFn) { ev.preventDefault(); st.undoFn(); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing && st.undo) { ev.preventDefault(); runUndo(); return; }
-    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && st.open !== null && st.open !== 'new' && st.mode === 'view' && !typing) {
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && st.open !== null && st.open !== 'new' && st.mode === 'view' && !typing && !document.querySelector('.pl-sheet')) {
       const list = filtered().slice(0, st.limit);
       const i = list.findIndex(e => e.id === st.open);
       const next = list[i + (ev.key === 'ArrowDown' ? 1 : -1)];

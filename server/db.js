@@ -106,6 +106,14 @@ ALTER TABLE fields ADD COLUMN remind_days INTEGER;
 ALTER TABLE employees ADD COLUMN photo_at TEXT;
 CREATE TABLE photos (employee_id INTEGER PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
   mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
+`, `
+-- 8: planned changes. A site move or status change set for a later date; it is applied on that date (or the first request
+-- after it) through records.update, so it writes the same events as a change made by hand. result: null while planned,
+-- 'done', 'cancelled', or 'failed: <reason>'.
+CREATE TABLE plans (id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id),
+  kind TEXT NOT NULL CHECK (kind IN ('site', 'status')), value TEXT NOT NULL, date TEXT NOT NULL, note TEXT,
+  created_by INTEGER, created_at TEXT NOT NULL, result TEXT, result_at TEXT);
+CREATE INDEX plans_due ON plans (date) WHERE result IS NULL;
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.

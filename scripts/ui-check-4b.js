@@ -189,11 +189,74 @@ const statusPressed = (page) => page.locator('.status-btn[aria-pressed=true]').i
     const ptext = await panel.innerText();
     assert.match(ptext, /On leave until/);
     assert.match(ptext, /Safety card expiry/);
-    assert.match(ptext, /Annual ·/);
+    assert.match(ptext, /Annual leave ·/);
     assert.match(ptext, /Site: Riverside Mall → Harbor Tower/);
     const box = await panel.locator('.modal-content').boundingBox();
     assert.ok(Math.abs(box.x + box.width / 2 - 640) < 4, 'the sheet is centred');
     await shoot(page, 'panel');
+
+    // ---- plans: leave, a site move for later (cancel + Undo), a status change today (Ctrl+Z), a last working day
+    const T = await page.evaluate(() => todayIso());
+    const plus = (n) => page.evaluate(([t, k]) => addDaysIso(t, k), [T, n]);
+    const did = data.ids['Daniel Okafor'];
+    await panel.getByRole('button', { name: 'Plan leave' }).click();
+    const pl = page.getByRole('dialog', { name: 'Plan leave' });
+    await pl.getByLabel('First day of leave').fill(await plus(40));
+    await pl.getByLabel('Last day of leave').fill(await plus(46));
+    await pl.locator('#plSum', { hasText: 'working day' }).waitFor();
+    await shoot(page, 'plan-leave', { full: false });
+    await page.keyboard.press('Escape'); // closes only the plan sheet
+    assert.equal(await pl.count(), 0);
+    await panel.getByText('Timeline').waitFor();
+    await panel.getByRole('button', { name: 'Plan leave' }).click();
+    await pl.getByLabel('First day of leave').fill(await plus(40));
+    await pl.getByLabel('Last day of leave').fill(await plus(46));
+    await pl.getByRole('button', { name: /Save leave/ }).click();
+    await page.getByRole('status').filter({ hasText: 'Leave saved' }).waitFor();
+    const from40 = await plus(40);
+    assert.ok((await api('GET', `/api/leaves?employee_id=${did}`)).some(l => l.from_date === from40 && l.status === 'approved'));
+
+    await panel.getByRole('button', { name: 'Move to another site' }).click();
+    const mv = page.getByRole('dialog', { name: 'Move to another site' });
+    await mv.getByLabel('New site').selectOption({ label: 'Airport Cargo' });
+    await mv.getByLabel('From').fill(await plus(20));
+    await mv.locator('#plWhen', { hasText: 'Changes by itself' }).waitFor();
+    await mv.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('status').filter({ hasText: 'Planned for' }).waitFor();
+    await panel.locator('.pl-item', { hasText: 'Moves to Airport Cargo' }).waitFor();
+    assert.equal((await api('GET', `/api/employees/${did}/plans`)).items.length, 1);
+
+    await panel.getByRole('button', { name: 'Set last working day' }).click();
+    const ld = page.getByRole('dialog', { name: 'Set last working day' });
+    await ld.getByLabel('Last working day').fill(await plus(60));
+    await ld.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('status').filter({ hasText: 'Last working day set' }).waitFor();
+    await panel.locator('.pl-item', { hasText: 'Last working day' }).waitFor();
+    await shoot(page, 'plans', { full: false });
+    await page.locator('#toast').getByRole('button', { name: 'Undo' }).click();
+    await page.getByRole('status').filter({ hasText: 'Undone' }).waitFor();
+    assert.equal((await api('GET', `/api/employees/${did}`)).last_working_date, null);
+
+    await panel.locator('.pl-item', { hasText: 'Moves to Airport Cargo' }).getByRole('button', { name: /Cancel/ }).click();
+    await page.getByRole('status').filter({ hasText: 'Plan cancelled' }).waitFor();
+    assert.equal((await api('GET', `/api/employees/${did}/plans`)).items.length, 0);
+    await page.locator('#toast').getByRole('button', { name: 'Undo' }).click();
+    await panel.locator('.pl-item', { hasText: 'Moves to Airport Cargo' }).waitFor();
+    await panel.locator('.pl-item', { hasText: 'Moves to Airport Cargo' }).getByRole('button', { name: /Cancel/ }).click();
+    await page.getByRole('status').filter({ hasText: 'Plan cancelled' }).waitFor();
+
+    await panel.getByRole('button', { name: 'Change status' }).click();
+    const cs = page.getByRole('dialog', { name: 'Change status' });
+    await cs.getByLabel('New status').selectOption('inactive');
+    await cs.getByLabel('From').fill(T);
+    await cs.locator('#plWhen', { hasText: 'this changes now' }).waitFor();
+    await cs.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('status').filter({ hasText: 'Status changed to Inactive' }).waitFor();
+    assert.equal((await api('GET', `/api/employees/${did}`)).status, 'inactive');
+    await panel.locator('[data-close]').first().focus();
+    await page.keyboard.press('Control+z');
+    await page.getByRole('status').filter({ hasText: 'Undone' }).waitFor();
+    assert.equal((await api('GET', `/api/employees/${did}`)).status, 'active');
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(() => document.querySelector('.emp-sheet h2').textContent !== 'Daniel Okafor');
     await page.keyboard.press('ArrowUp');
