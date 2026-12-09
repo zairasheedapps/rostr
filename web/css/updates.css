@@ -1,0 +1,37 @@
+/* Update notices (designs 18a-18g). Tokens from base.css; dark mode via body.dark-mode. */
+#updateBar:empty { display: none; }
+.upd-banner { display: flex; gap: 14px; align-items: flex-start; background: var(--white); border: 1.5px solid var(--gray-100); border-left: 4px solid var(--purple);
+  border-radius: 12px; padding: 16px 18px; margin-bottom: 20px; box-shadow: var(--shadow-sm); flex-wrap: wrap; }
+.upd-ico { width: 40px; height: 40px; border-radius: 50%; background: var(--purple-light); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+.upd-banner h3 { font-size: 15px; color: var(--gray-900); margin: 0 0 4px; }
+.upd-notes { margin: 6px 0 0 18px; padding: 0; color: var(--gray-700); font-size: 13px; line-height: 1.6; }
+.upd-acts { display: flex; gap: 8px; flex-shrink: 0; align-self: center; flex-wrap: wrap; }
+.upd-foot { font-size: 12px; color: var(--gray-500); margin-top: 10px; }
+.upd-slim { background: var(--warning-light); color: var(--gray-900); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
+
+.upd-sheet { max-width: 520px; }
+.upd-sheet p { color: var(--gray-700); font-size: 14px; line-height: 1.55; margin: 0 0 12px; }
+.upd-why { background: var(--warning-light); border-radius: 10px; padding: 12px 14px; color: var(--gray-900); font-size: 14px; line-height: 1.5; margin-bottom: 14px; }
+.upd-why b { color: var(--warning); }
+.upd-also { font-weight: 700; margin-bottom: 2px; }
+.upd-path { font: 13px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; background: var(--gray-50); border: 1.5px solid var(--gray-100); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; color: var(--gray-900) !important; }
+.upd-steps { list-style: none; margin: 4px 0 14px; padding: 0; }
+.upd-steps li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--gray-100); font-size: 14px; color: var(--gray-900); }
+.upd-steps li:last-child { border-bottom: none; }
+.upd-steps .dot { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
+.upd-steps .done .dot { background: var(--success-light); color: var(--success); }
+.upd-steps .now .dot { background: var(--purple-light); color: var(--purple); }
+.upd-steps .todo { color: var(--gray-500); }
+.upd-steps .todo .dot { border: 2px solid var(--gray-300); }
+.upd-steps .bad .dot { background: var(--danger-light); color: var(--danger); }
+.upd-steps small { display: block; color: var(--gray-500); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.upd-bar { height: 8px; border-radius: 99px; background: var(--gray-100); overflow: hidden; margin-top: 8px; width: 100%; }
+.upd-bar > span { display: block; height: 100%; background: var(--purple); border-radius: inherit; }
+body.dark-mode .upd-steps .now .dot { color: #C4B5FD; }
+
+#updSettings .toggle-label { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--gray-900); }
+#updSettings .toggle-label input[type=checkbox] { width: 38px; height: 20px; padding: 0; border: 0; box-shadow: none; flex-shrink: 0; }
+.upd-sub { margin-top: 6px; }
+.upd-feed { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.upd-feed .ss-input { flex: 1; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .upd-bar > span { transition: none; } }

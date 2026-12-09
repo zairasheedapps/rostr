@@ -7,7 +7,7 @@
 (() => {
   const SECTIONS = [
     ['fields', '🧩', 'Custom fields'], ['statuses', '🔘', 'Statuses'], ['lists', '📁', 'Sites and lists'],
-    ['calendar', '📅', 'Calendar and holidays'], ['users', '👤', 'Users'], ['backups', '💾', 'Backups'],
+    ['calendar', '📅', 'Calendar and holidays'], ['users', '👤', 'Users'], ['backups', '💾', 'Backups'], ['updates', '🔄', 'Updates'],
     ['workspace', '🏢', 'Workspace'], ['account', '🔑', 'Your password'],
   ];
   const TYPES = [['text', '🔤', 'Text'], ['number', '🔢', 'Number'], ['date', '📅', 'Date'], ['select', '📃', 'List'],
@@ -330,7 +330,7 @@
   // ---------------- backups ----------------
 
   LOAD.backups = async () => { st.d.backups = await api('GET', '/api/backups'); };
-  const KIND = { automatic: 'Automatic', manual: 'Made by hand', 'pre-restore': 'Before a restore' };
+  const KIND = { automatic: 'Automatic', manual: 'Made by hand', 'pre-restore': 'Before a restore', 'pre-update': 'Before an update' };
   DRAW.backups = () => `<div class="ss-head"><div class="ss-section-title"><span aria-hidden="true">💾</span> Backups</div><button type="button" class="ss-btn ss-btn-primary" id="makeBackup">Make a backup now</button></div>
     <p class="ss-section-sub">Rostr keeps a backup every day on this PC. Download one to keep it somewhere else too.</p>
     ${st.d.backups.map(b => `<div class="ss-row"><div class="grow"><div class="ss-line"><span class="ss-name">${esc(new Date(b.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}</span>${badge(KIND[b.kind] || b.kind, 'b-type')}</div>
@@ -349,6 +349,12 @@
       } catch (e) { fail(e); }
     });
   };
+
+  // ---------------- updates (drawn by web/js/updates.js) ----------------
+
+  LOAD.updates = async () => { st.d.updates = await api('GET', '/api/updates'); };
+  DRAW.updates = () => window.Updates.settingsHtml(st.d.updates);
+  BIND.updates = () => window.Updates.bindSettings(st.el);
 
   // ---------------- workspace ----------------
 

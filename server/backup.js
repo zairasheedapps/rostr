@@ -8,9 +8,9 @@ const { httpError } = require('./validate');
 const { MIGRATIONS, tx } = require('./db');
 const auth = require('./auth');
 
-// rostr-YYYY-MM-DD_HHmmss[-manual|-pre-restore][-N].db  (no suffix = automatic; -N when the name already exists)
-const NAME_RE = /^rostr-(\d{4}-\d{2}-\d{2}_\d{6})(?:-(manual|pre-restore))?(?:-(\d+))?\.db$/;
-const KEEP = { automatic: 14, 'pre-restore': 5 };
+// rostr-YYYY-MM-DD_HHmmss[-manual|-pre-restore|-pre-update][-N].db  (no suffix = automatic; -N when the name already exists)
+const NAME_RE = /^rostr-(\d{4}-\d{2}-\d{2}_\d{6})(?:-(manual|pre-restore|pre-update))?(?:-(\d+))?\.db$/;
+const KEEP = { automatic: 14, 'pre-restore': 5, 'pre-update': 5 };
 const MANUAL_CAP = 20;
 const DAY = 86400e3;
 

@@ -23,6 +23,7 @@ const bulk = require('./bulk');
 const sample = require('./sample');
 const { dayReport } = require('./report');
 const photos = require('./photos');
+const updates = require('./updates');
 
 const BODY_LIMIT = 1024 * 1024;
 const IMPORT_LIMIT = 14 * 1024 * 1024; // a 10 MB xlsx is about 13.4 MB as base64 JSON
@@ -68,6 +69,13 @@ on('POST', '/api/backups/:name/restore', 'manager', c => backup.restore(c.app, c
 on('GET', '/api/backups/:name/download', 'manager', c => backup.download(c.app, c.p.name));
 
 on('GET', '/api/workspace/export', 'manager', workspace.exportZip);
+on('GET', '/api/updates', 'any', c => [200, updates.state(c)]);
+on('POST', '/api/updates/check', 'manager', async c => [200, await updates.checkNow(c)]);
+on('POST', '/api/updates/dismiss', 'manager', c => [200, updates.dismiss(c)]);
+on('PUT', '/api/settings/updates', 'manager', c => [200, updates.saveSettings(c)]);
+on('POST', '/api/updates/download', 'manager', c => [202, updates.download(c)]);
+on('POST', '/api/updates/cancel', 'manager', c => [200, updates.cancel(c)]);
+on('POST', '/api/updates/install', 'manager', c => [200, updates.install(c)]);
 on('POST', '/api/workspace/delete', 'manager', workspace.remove);
 
 // Specific routes first: the generic /api/:entity routes at the end would also match them.

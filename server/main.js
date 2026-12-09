@@ -15,7 +15,10 @@ function start({ port = Number(process.env.PORT) || 8765, dir = require('./db').
 }
 
 if (require.main === module) {
-  start().then(({ port }) => console.log(`Rostr listening on http://127.0.0.1:${port}`));
+  start().then(({ port, app }) => {
+    require('./updates').startTimer(app); // the update check runs in the real app only, never in tests
+    console.log(`Rostr listening on http://127.0.0.1:${port}`);
+  });
 }
 
 module.exports = { start };
