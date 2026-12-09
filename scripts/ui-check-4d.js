@@ -248,42 +248,63 @@ async function xlsx(file, rows) {
     ]);
     await page.getByRole('link', { name: 'Import' }).click();
     await page.locator('#impFile').setInputFiles(bad);
-    await page.locator('.imp-map').waitFor();
+    await page.locator('.imp-row').first().waitFor();
+    // common header names match on their own: Emp No, Full Name, Job, Project
+    assert.equal(await page.getByLabel('Rostr field for Emp No').inputValue(), 'core:staff_id');
+    assert.equal(await page.getByLabel('Rostr field for Full Name').inputValue(), 'core:name');
+    assert.equal(await page.getByLabel('Rostr field for Job').inputValue(), 'core:position');
+    assert.equal(await page.getByLabel('Rostr field for Project').inputValue(), 'core:site_id');
     assert.equal(await page.getByLabel('Rostr field for Mobile').inputValue(), 'custom:mobile');
     assert.equal(await page.getByLabel('Rostr field for Safety Card Expiry').inputValue(), 'custom:safety_card_expiry');
     assert.match(await page.locator('.imp-file').innerText(), /bad\.xlsx[\s\S]*3 rows · 7 columns/);
-    // without a Staff ID column the page says so before sending
-    await page.getByRole('button', { name: /Import 3 employees/ }).click();
+    assert.match(await page.locator('.imp-need').innerText(), /Staff ID ← Emp No[\s\S]*Name ← Full Name/);
+    // taking Staff ID away: the needs bar turns red and Check rows says why before sending
+    await page.getByLabel('Rostr field for Emp No').selectOption('skip');
+    assert.match(await page.locator('.imp-chip.miss').innerText(), /Staff ID/);
+    await page.getByRole('button', { name: 'Check rows →' }).click();
     await page.locator('.error-message.show', { hasText: 'Match one column to Staff ID' }).waitFor();
     await page.getByLabel('Rostr field for Emp No').selectOption('core:staff_id');
-    await page.getByLabel('Rostr field for Full Name').selectOption('core:name');
-    await page.getByLabel('Rostr field for Job').selectOption('core:position');
-    await page.getByLabel('Rostr field for Project').selectOption('core:site_id');
     await page.getByLabel('Rostr field for Remarks').selectOption('skip');
+    assert.match(await page.locator('.imp-row', { hasText: 'Remarks' }).innerText(), /Skipped/);
+    assert.match(await page.locator('.imp-row', { hasText: 'Emp No' }).innerText(), /Found it/);
     await shoot(page, 'import-map');
-    await page.getByRole('button', { name: /Import 3 employees/ }).click();
-    await page.locator('.imp-errors').waitFor();
+    await page.getByRole('button', { name: 'Check rows →' }).click();
+    await page.locator('.imp-tiles').waitFor();
+    const tiles = await page.locator('.imp-tiles').innerText();
+    assert.match(tiles, /1\s*New employees[\s\S]*1\s*Already in Rostr[\s\S]*1\s*Rows with a problem/);
     const errText = await page.locator('.imp-errors').innerText();
-    assert.match(errText, /problems? in the file\. Nothing was saved\./);
-    assert.match(errText, /3\tEmp No\tNW-1001 is already used by another employee in Rostr/);
-    assert.match(errText, /4\tFull Name\tName is required/);
-    assert.ok(!(await api('GET', '/api/employees?size=500')).items.some(e => e.staff_id === 'NW-2001'), 'nothing saved');
+    assert.match(errText, /4\tFull Name\t—\tName is required/);
+    assert.ok(!(await api('GET', '/api/employees?size=500')).items.some(e => e.staff_id === 'NW-2001'), 'the check saves nothing');
+    // leaving existing employees alone, and not skipping the bad row, blocks the import
+    await page.getByLabel('Leave them as they are').check();
+    await page.locator('.imp-bar', { hasText: '1 left as they are' }).waitFor();
+    await page.getByLabel(/Skip this row and import the rest/).uncheck();
+    assert.ok(await page.getByRole('button', { name: /Import 1 employee/ }).isDisabled());
+    await page.getByLabel(/Skip this row and import the rest/).check();
     await shoot(page, 'import-errors');
+    const tariq = (await api('GET', '/api/employees?size=500')).items.find(e => e.staff_id === 'NW-1001');
+    await page.getByRole('button', { name: /Import 1 employee/ }).click();
+    await page.locator('.imp-done', { hasText: '1 employee added' }).waitFor();
+    const afterImp = (await api('GET', '/api/employees?size=500')).items;
+    assert.ok(afterImp.some(e => e.staff_id === 'NW-2001'), 'the good row went in');
+    assert.ok(!afterImp.some(e => e.staff_id === 'NW-2003'), 'the bad row was skipped');
+    assert.equal(afterImp.find(e => e.staff_id === 'NW-1001').name, tariq.name, 'existing employee left alone');
     const good = await xlsx(path.join(tmp, 'employees-december.xlsx'), [
       ['Emp No', 'Full Name', 'Job', 'Project', 'Mobile', 'Safety Card Expiry', 'Remarks'],
-      ['NW-2001', 'Ana Ruiz', 'Electrician', 'Harbor Tower', '555-0170', new Date(Date.UTC(2027, 2, 12)), 'Gate pass B'],
+      ['NW-2004', 'Ana Ruiz', 'Electrician', 'Harbor Tower', '555-0170', new Date(Date.UTC(2027, 2, 12)), 'Gate pass B'],
       ['NW-2002', 'Tariq Bell', 'Mason', 'Riverside Mall', '555-0171', null, null],
       ['NW-2003', 'Lena Fox', 'Driver', 'Airport Cargo', '555-0172', null, null],
     ]);
-    await page.getByRole('button', { name: 'Choose another file' }).click();
+    await page.getByRole('button', { name: 'Import another file' }).click();
     await page.locator('#impFile').setInputFiles(good);
-    await page.locator('.imp-map').waitFor();
-    for (const [h, v] of [['Emp No', 'core:staff_id'], ['Full Name', 'core:name'], ['Job', 'core:position'], ['Project', 'core:site_id'], ['Remarks', 'skip']]) {
-      await page.getByLabel(`Rostr field for ${h}`).selectOption(v);
-    }
+    await page.locator('.imp-row').first().waitFor();
+    await page.getByLabel('Rostr field for Remarks').selectOption('skip');
+    await page.getByRole('button', { name: 'Check rows →' }).click();
+    await page.locator('.imp-tiles').waitFor();
+    assert.equal(await page.locator('.imp-errors').count(), 0);
     await page.getByRole('button', { name: /Import 3 employees/ }).click();
     await page.locator('.imp-done', { hasText: '3 employees added' }).waitFor();
-    const ana = (await api('GET', '/api/employees?size=500')).items.find(e => e.staff_id === 'NW-2001');
+    const ana = (await api('GET', '/api/employees?size=500')).items.find(e => e.staff_id === 'NW-2004');
     assert.equal(ana.name, 'Ana Ruiz'); assert.equal(ana.custom.safety_card_expiry, '2027-03-12'); assert.equal(ana.position, 'Electrician');
     await shoot(page, 'import-done');
 
@@ -391,7 +412,7 @@ async function xlsx(file, rows) {
         await fullShot(p, path.join(OUT, '4d-settings-viewer-light.png'));
       } else {
         await p.locator('#impFile').setInputFiles(good);
-        await p.locator('.imp-map').waitFor();
+        await p.locator('.imp-row').first().waitFor();
         assert.equal(await p.locator('option[value=new_field]').count(), 0, 'supervisor: no new fields');
       }
       await p.keyboard.press('Control+k');

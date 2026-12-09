@@ -103,7 +103,7 @@ test('employees export: labels, show_export, real dates, round trip changes noth
   const file = (await download('/api/export/employees')).body.toString('base64');
   const pv = await ok('POST', '/api/import/employees/preview', { file });
   const res = await ok('POST', '/api/import/employees/commit', { file, mapping: pv.mapping, mode: 'upsert' });
-  assert.deepEqual(res, { created: 0, updated: 5, new_fields: [], new_list_values: [], new_sites: [] });
+  assert.deepEqual(res, { created: 0, updated: 5, existing: 5, kept: 0, skipped: 0, new_fields: [], new_list_values: [], new_sites: [], errors: [] });
   assert.deepEqual(stripTimes((await ok('GET', '/api/employees?size=100&includeDeleted=1')).items), before);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM events').get().n, evBefore);
 });
@@ -265,6 +265,34 @@ test('import commit: creates, upserts, adds fields, list values and sites; any s
     mapping: { 'Staff ID': { action: 'core', key: 'staff_id' }, Name: { action: 'core', key: 'name' } }, mode: 'create' });
   assert.equal(again.status, 400);
   assert.equal(again.json.errors[0].field, 'Staff ID');
+});
+
+test('import commit: dry run saves nothing, skip_bad_rows keeps good rows, add_only leaves existing employees', async () => {
+  await seed();
+  const rows = [['Emp No', 'Full Name', 'Project', 'Designation'],
+    ['5001', 'Good One', 'New Yard', 'Rigger'],
+    ['5002', '', 'Other Yard', 'Fitter'],          // row 3: no name; its new site and position must not stay
+    ['1002', 'Bob Renamed', 'Alpha', 'Driver'],    // row 4: already in Rostr
+    ['5001', 'Twice', 'Alpha', 'Driver']];         // row 5: same Staff ID twice in the file
+  const file = await makeFile(rows);
+  const pv = await ok('POST', '/api/import/employees/preview', { file });
+  assert.deepEqual(Object.values(pv.mapping).map(m => m.key), ['staff_id', 'name', 'site_id', 'position']); // header aliases
+  const before = count();
+  const bob = (await ok('GET', '/api/employees?size=100')).items.find(e => e.staff_id === '1002').name;
+  const dry = await ok('POST', '/api/import/employees/commit', { file, mapping: pv.mapping, mode: 'upsert', dry_run: true });
+  assert.equal(dry.dry_run, true);
+  assert.deepEqual([dry.created, dry.updated, dry.existing, dry.skipped], [1, 1, 1, 2]);
+  assert.deepEqual(dry.errors.map(e => [e.row, e.field]), [[3, 'Full Name'], [5, 'Emp No']]);
+  assert.match(dry.errors[1].message, /used twice in the file/);
+  assert.equal(dry.errors[1].value, '5001');
+  assert.deepEqual(dry.new_sites, ['New Yard']);
+  assert.deepEqual(count(), before, 'dry run saves nothing');
+  const keep = await ok('POST', '/api/import/employees/commit', { file, mapping: pv.mapping, mode: 'add_only', skip_bad_rows: true });
+  assert.deepEqual([keep.created, keep.updated, keep.kept, keep.skipped], [1, 0, 1, 2]);
+  const items = (await ok('GET', '/api/employees?size=100')).items;
+  assert.equal(items.find(e => e.staff_id === '1002').name, bob);
+  assert.equal(items.find(e => e.staff_id === '5001').name, 'Good One');
+  assert.ok(!(await ok('GET', '/api/sites')).items.some(s => s.name === 'Other Yard'), 'a skipped row leaves no site behind');
 });
 
 test('import: bad files and bodies give 400, never 500; only import routes take big bodies', async () => {

@@ -1,5 +1,6 @@
 'use strict';
-// Employee import from xlsx, in two steps: preview (suggest a mapping, store nothing) and commit (one transaction).
+// Employee import from xlsx: preview (suggest a mapping, store nothing), then commit in one transaction.
+// commit with dry_run reports what would happen and rolls everything back; skip_bad_rows saves the good rows only.
 const ExcelJS = require('exceljs');
 const { httpError, TYPES } = require('./validate');
 const { tx } = require('./db');
@@ -14,6 +15,18 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 5000;
 const LIST_OF = { status: null, position: 'positions', shift: 'shifts', vendor: 'vendors' };
 const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// Common header names for the core fields, so "Emp No" or "Designation" match without a pick (compared after norm).
+const ALIASES = {
+  staff_id: ['empno', 'empid', 'employeeid', 'employeeno', 'employeenumber', 'staffno', 'staffnumber', 'badge', 'badgeno', 'badgenumber', 'id', 'idno', 'iqama', 'code', 'empcode', 'employeecode'],
+  name: ['fullname', 'employeename', 'empname', 'staffname', 'name'],
+  status: ['employeestatus', 'state'],
+  site_id: ['site', 'sitename', 'project', 'projectname', 'location', 'worksite', 'branch'],
+  position: ['designation', 'job', 'jobtitle', 'title', 'role', 'trade', 'profession'],
+  shift: ['shifts', 'workshift'],
+  vendor: ['supplier', 'agency', 'contractor', 'subcontractor'],
+  joining_date: ['doj', 'dateofjoining', 'joindate', 'joiningdate', 'joined', 'hiredate', 'startdate'],
+  last_working_date: ['lwd', 'lastday', 'lastworkingday', 'exitdate', 'enddate', 'leavingdate'],
+};
 
 // ---- reading the file ----
 
@@ -91,7 +104,8 @@ function targets(db) {
 async function preview(db, b) {
   const { headers, rows } = readRows(await loadSheet(b));
   const all = targets(db);
-  const find = (h) => all.find(t => norm(t.label) === norm(h) || norm(t.key) === norm(h)); // label or key, core before custom
+  const find = (h) => all.find(t => norm(t.label) === norm(h) || norm(t.key) === norm(h)) // label or key, core before custom
+    || all.find(t => t.action === 'core' && (ALIASES[t.key] || []).includes(norm(h)));
   const mapping = new Map(headers.map(({ text }) => {
     const t = find(text);
     if (t) return [text, { action: t.action, key: t.key }];
@@ -132,7 +146,9 @@ function convert(type, v) {
 }
 
 async function commit(db, b, { canCreate = true } = {}) {
-  if (b.mode !== 'create' && b.mode !== 'upsert') throw bad('mode must be create or upsert');
+  // create: an existing Staff ID is a problem row; upsert: update that employee; add_only: leave that employee as it is
+  if (!['create', 'upsert', 'add_only'].includes(b.mode)) throw bad('mode must be create, upsert or add_only');
+  const dry = b.dry_run === true, skipBad = b.skip_bad_rows === true;
   if (b.mapping === null || typeof b.mapping !== 'object' || Array.isArray(b.mapping)) throw bad('mapping must be an object');
   const { headers, rows } = readRows(await loadSheet(b));
   const choices = targets(db);
@@ -160,8 +176,9 @@ async function commit(db, b, { canCreate = true } = {}) {
   if (!maps.some(m => m.action === 'core' && m.key === 'staff_id')) throw bad('the Staff ID column must be mapped');
   const staff = maps.find(m => m.action === 'core' && m.key === 'staff_id').header;
 
-  return tx(db, () => {
-    const out = { created: 0, updated: 0, new_fields: [], new_list_values: [], new_sites: [] };
+  const DRY = {}; // thrown to roll back a dry run
+  try { return tx(db, () => {
+    const out = { created: 0, updated: 0, existing: 0, kept: 0, skipped: 0, new_fields: [], new_list_values: [], new_sites: [] };
     for (const m of maps) {
       if (m.action !== 'new_field') continue;
       const spec = { label: m.label, type: m.type };
@@ -175,7 +192,9 @@ async function commit(db, b, { canCreate = true } = {}) {
 
     const typeOf = new Map([...fields.schema(db, 'employee').core, ...fields.schema(db, 'employee').custom].map(d => [d.key, d.type]));
     const statuses = db.prepare('SELECT value, label FROM statuses').all();
-    const sites = new Map(db.prepare('SELECT id, name FROM sites WHERE deleted_at IS NULL').all().map(s => [s.name.toLowerCase(), s.id]));
+    const sites = new Map();
+    const loadSites = () => { sites.clear(); for (const r of db.prepare('SELECT id, name FROM sites WHERE deleted_at IS NULL').all()) sites.set(r.name.toLowerCase(), r.id); };
+    loadSites();
     const listCache = new Map(); // list -> Map(lowercase value -> value)
     const listVals = (list) => {
       if (!listCache.has(list)) listCache.set(list, new Map(db.prepare('SELECT value FROM lists WHERE list = ?').all(list).map(r => [r.value.toLowerCase(), r.value])));
@@ -183,10 +202,29 @@ async function commit(db, b, { canCreate = true } = {}) {
     };
 
     const errors = [];
+    const known = db.prepare('SELECT id FROM employees WHERE staff_id = ? AND deleted_at IS NULL');
+    const before = new Set(db.prepare('SELECT staff_id FROM employees WHERE deleted_at IS NULL').all().map(r => r.staff_id)); // in Rostr before this file
+    const seen = new Set(); // Staff IDs of earlier rows in this file
+    const ROW_FAILED = {}; // thrown to roll back one bad row (sites or list values it added)
     for (const { n, values } of rows) {
+      const ns = out.new_sites.length, nl = out.new_list_values.length;
+      try { tx(db, () => {
       const body = { custom: {} };
       let failed = false;
-      const fail = (field, message) => { errors.push({ row: n, field, message }); failed = true; };
+      const fail = (field, message) => {
+        const m = maps.find(x => (x.label ?? x.header) === field || x.header === field);
+        const v = m ? values.get(m.header) : null;
+        errors.push({ row: n, field, message, value: v === null || v === undefined ? null : String(display(v)) }); failed = true;
+      };
+      const sidCell = values.get(staff);
+      const sidText = sidCell === null ? null : asText(sidCell);
+      if (sidText !== null && seen.has(sidText)) { fail(staff, `${sidText} is used twice in the file`); throw ROW_FAILED; }
+      if (sidText !== null) seen.add(sidText);
+      const existing = sidText !== null && before.has(sidText);
+      if (existing) {
+        out.existing++;
+        if (b.mode === 'add_only') { out.kept++; return; }
+      }
       for (const m of maps) {
         const v = values.get(m.header);
         if (v === null) continue; // a blank cell leaves the value alone
@@ -216,24 +254,32 @@ async function commit(db, b, { canCreate = true } = {}) {
       }
       if (!failed) {
         const sid = body.staff_id;
+        const inRostr = existing && b.mode === 'upsert' && known.get(sid);
         try {
-          const existing = b.mode === 'upsert' && sid !== undefined &&
-            db.prepare('SELECT id FROM employees WHERE staff_id = ? AND deleted_at IS NULL').get(sid);
-          if (existing) { records.update(db, 'employee', existing.id, body); out.updated++; } else { records.create(db, 'employee', body); out.created++; }
+          if (inRostr) { records.update(db, 'employee', inRostr.id, body); out.updated++; } else { records.create(db, 'employee', body); out.created++; }
         } catch (e) {
           if (!e.status) throw e;
-          if (e.code === 'duplicate') fail(staff, `${sid} is already used by another employee in Rostr`);
+          if (e.code === 'duplicate') fail(staff, `${sid} is already in Rostr`);
           else fail(maps.find(m => e.message.startsWith(m.label ?? m.header))?.header ?? null, e.message);
         }
       }
+      if (failed) throw ROW_FAILED;
+      }); } catch (e) {
+        if (e !== ROW_FAILED) throw e;
+        // the row's own sites and list values were rolled back: forget them too
+        out.skipped++; out.new_sites.length = ns; out.new_list_values.length = nl; loadSites(); listCache.clear();
+      }
     }
-    if (errors.length) throw httpError(400, 'import_errors', `${errors.length} problems in the file; nothing was imported`, { errors });
+    // created/updated count only the rows that went in; a failed row was rolled back on its own
+    if (errors.length && !skipBad && !dry) throw httpError(400, 'import_errors', `${errors.length} problems in the file; nothing was imported`, { errors });
+    out.errors = errors;
     if (!canCreate && (out.new_fields.length || out.new_sites.length || out.new_list_values.length)) {
       const { created, updated, ...needs } = out; // a supervisor may not add fields, sites or list values: a manager adds them first
       throw httpError(400, 'needs_manager', 'A manager must add these fields, sites and list values first; nothing was imported', { needs });
     }
+    if (dry) { DRY.out = out; throw DRY; }
     return out;
-  });
+  }); } catch (e) { if (e === DRY) return { ...DRY.out, dry_run: true }; throw e; }
 }
 
 module.exports = { preview, commit };
