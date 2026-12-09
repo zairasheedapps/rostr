@@ -1,6 +1,6 @@
 'use strict';
-// Employees screen (4b): status bar, saved views, filters, Columns, cards grouped by site, the side panel
-// (view and edit), and bulk select with Undo. Uses api(), esc(), $, me and toast() from js/app.js.
+// Employees screen (4b): status bar, saved views, filters, Columns, cards grouped by site, the employee sheet
+// (view and edit, over the window), and bulk select with Undo. Uses api(), esc(), $, me and toast() from js/app.js.
 // Search, filters, counts and grouping run in the page on the full list: the server pages and filters,
 // but cannot count per status or group by site.
 
@@ -14,7 +14,7 @@
     q: '', status: 'all', filters: {}, columns: null, viewId: null,
     selected: new Set(), collapsed: new Set(), open: null, mode: 'view', limit: RENDER_CAP,
     undo: null, // { token, expires, label }
-    el: null, opener: null, saving: false, columnsOpen: false,
+    el: null, opener: null, saving: false, columnsOpen: false, sheet: null, // sheet: the open openDialog() handle
   };
 
   const siteName = (id) => (st.sites.find(s => s.id === id) || {}).name || '';
@@ -88,12 +88,9 @@
       : (d.type === 'list' ? st.lists[d.list] || [] : d.options || []).map(v => [v, v]);
     const counts = new Map();
     for (const e of st.all) counts.set(e.status, (counts.get(e.status) || 0) + 1);
-    const panelOpen = st.open !== null;
-
     el.innerHTML = `
       <div class="page-head">
-        <div><h2><span aria-hidden="true">👥</span> Employees</h2>
-          ${panelOpen ? '<p>↑ ↓ moves through the list, the panel follows · Esc closes</p>' : ''}</div>
+        <div><h2><span aria-hidden="true">👥</span> Employees</h2></div>
         <div class="emp-row" style="margin:0">
           <div class="pop"><button type="button" class="btn btn-outline" id="colBtn" aria-expanded="${st.columnsOpen}" aria-haspopup="true"><span aria-hidden="true">⚙️</span> Columns</button>
             ${st.columnsOpen ? `<div class="pop-card" role="group" aria-label="Columns on the cards"><span class="ux-label">Show on cards</span>
@@ -106,7 +103,7 @@
       </div>
       <input id="employeeSearchInput" class="emp-search" type="search" value="${esc(st.q)}" aria-label="Search the employee list"
         placeholder="Search by name, badge no., phone, site, position…">
-      <div class="emp-count" role="status">Showing ${list.length} of ${st.all.length} employees${panelOpen ? '' : ', grouped by site'}</div>
+      <div class="emp-count" role="status">Showing ${list.length} of ${st.all.length} employees, grouped by site</div>
       <div class="emp-row" aria-label="Saved views" role="group">
         <span class="ux-label" style="margin-right:4px">Views</span>
         <button type="button" class="chip${st.viewId === null ? ' on' : ''}" data-view="all" aria-pressed="${st.viewId === null}"><span aria-hidden="true">👥</span> All employees</button>
@@ -125,7 +122,7 @@
         ${st.statuses.map(s => `<button type="button" class="status-btn g-${esc(s.group)}${st.status === s.value ? ' on' : ''}" data-status="${esc(s.value)}" aria-pressed="${st.status === s.value}"
           ${tint(s)}><span aria-hidden="true">${GROUP_ICON[s.group] || ''}</span> ${esc(s.label)} (${counts.get(s.value) || 0})</button>`).join('')}
       </div>
-      <div id="empList" class="${st.selected.size ? 'has-bulk' : ''}">${panelOpen ? splitHtml(list) : cardsHtml(list)}</div>
+      <div id="empList" class="${st.selected.size ? 'has-bulk' : ''}">${cardsHtml(list)}</div>
       ${write && st.selected.size ? bulkHtml() : ''}`;
     bind(list);
   }
@@ -173,7 +170,7 @@
     return `<article class="emp-card${st.selected.has(e.id) ? ' sel' : ''}" data-id="${e.id}" aria-label="${esc(e.name)}">
       <div class="emp-hdr">
         ${write ? `<input type="checkbox" data-pick="${e.id}" aria-label="Select ${esc(e.name)}"${st.selected.has(e.id) ? ' checked' : ''}>` : ''}
-        <div class="emp-ava" aria-hidden="true">${esc(initials(e.name))}</div>
+        <div class="emp-ava" aria-hidden="true">${photoHtml(e)}</div>
         <div class="grow"><h3 class="emp-name"><button type="button" class="link-btn" style="all:unset;cursor:pointer" data-openid="${e.id}">${esc(e.name)}</button></h3>
           <div class="emp-sub"><strong>${esc(e.staff_id)}</strong>${e.position ? ' · ' + esc(e.position) : ''}</div></div>
         ${write ? `<button type="button" class="emp-edit" data-editid="${e.id}" aria-label="Edit ${esc(e.name)}"><span aria-hidden="true">✏️</span> Edit</button>` : ''}
@@ -183,16 +180,6 @@
         ${cols.length ? `<p>${cols.join(sep)}</p>` : ''}
         <div class="emp-pills">${pills(e)}<span class="since">Since ${esc(fmtDate(e.status_since))}</span></div>
       </div></article>`;
-  }
-
-  function splitHtml(list) {
-    const rows = list.slice(0, st.limit).map(e => `<button type="button" class="wrow${st.open === e.id ? ' sel' : ''}" data-openid="${e.id}" aria-current="${st.open === e.id}">
-      <div class="ava" aria-hidden="true">${esc(initials(e.name))}</div>
-      <div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${[e.staff_id, e.position, siteName(e.site_id)].filter(Boolean).map(esc).join(' · ')}</div></div>
-      ${pills(e)}</button>`).join('');
-    return `<div class="ux-split"><div class="ux-list" role="list" aria-label="Employees">${rows || '<p class="s">No employees match.</p>'}
-      ${list.length > st.limit ? `<button type="button" class="btn btn-outline emp-more" id="moreBtn">Show more (${list.length - st.limit} left)</button>` : ''}</div>
-      <aside class="ux-panel" id="panel" aria-label="Employee panel" tabindex="-1"><p class="s">Loading…</p></aside></div>`;
   }
 
   function bulkHtml() {
@@ -268,7 +255,6 @@
     const clear = $('#clearSel', el); if (clear) clear.onclick = () => { st.selected.clear(); render(); };
     el.querySelectorAll('[data-bulk]').forEach(b => b.onclick = () => bulkMenu(b.dataset.bulk, b));
 
-    if (st.open !== null) drawPanel();
   }
 
   // A new status, filter, search or view starts a fresh selection.
@@ -288,29 +274,34 @@
     render();
   }
 
-  // ---------------- side panel ----------------
+  // ---------------- employee sheet ----------------
+  // View, edit and add open in one sheet over the window (openDialog). ↑ ↓ move to the next employee while viewing.
 
   function openPanel(id, mode, opener) {
-    st.open = id; st.mode = mode; st.opener = opener ? (opener.dataset.openid || opener.dataset.editid || opener.id) : null;
-    st.columnsOpen = false;
-    render();
-    const p = $('#panel', st.el); if (p) p.focus();
+    st.open = id; st.mode = mode; st.columnsOpen = false;
+    if (!st.sheet) {
+      st.opener = opener || document.activeElement;
+      st.sheet = openDialog({ title: ' ', body: '<p class="s">Loading…</p>', width: 760, cls: 'emp-sheet', onClose: () => {
+        st.sheet = null; st.open = null; st.mode = 'view';
+        render();
+        const back = st.opener && st.opener.id ? $('#' + CSS.escape(st.opener.id), st.el)
+          : st.opener && st.opener.dataset && (st.opener.dataset.openid || st.opener.dataset.editid)
+            ? st.el.querySelector(`[data-openid="${st.opener.dataset.openid || st.opener.dataset.editid}"]`) : null;
+        if (back) back.focus();
+      } });
+    }
+    drawPanel();
   }
 
-  function closePanel() {
-    const back = st.opener;
-    st.open = null; st.mode = 'view';
-    render();
-    const target = back && (st.el.querySelector(`[data-openid="${back}"]`) || st.el.querySelector(`#${CSS.escape(back)}`));
-    if (target) target.focus();
-  }
+  function closePanel() { if (st.sheet) st.sheet.close(); }
 
   let drawSeq = 0;
   async function drawPanel() {
-    const panel = $('#panel', st.el);
+    const panel = st.sheet && st.sheet.el.querySelector('.dlg-body');
     if (!panel) return;
+    const title = (t) => { st.sheet.el.querySelector('.modal-header h2').textContent = t; };
     const seq = ++drawSeq;
-    if (st.open === 'new') return drawForm(panel, null);
+    if (st.open === 'new') { title('Add employee'); return drawForm(panel, null); }
     let e, leaves, events;
     try {
       [e, leaves, events] = await Promise.all([
@@ -318,7 +309,8 @@
       ]);
     } catch (err) { panel.innerHTML = `<p class="panel-error" role="alert">${esc(err.message)}</p>`; return; }
     if (seq !== drawSeq || !panel.isConnected) return; // the user moved on
-    if (st.mode === 'edit') return drawForm(panel, e);
+    if (st.mode === 'edit') { title(`Edit ${e.name}`); return drawForm(panel, e); }
+    title(e.name);
     const core = st.schema.core.filter(d => !['staff_id', 'name', 'status', 'replacement_type', 'no_replacement_needed'].includes(d.key));
     const kv = (label, value) => `<div class="ux-kv"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
     const details = core.map(d => [d.label, show(d, e[d.key])]).filter(([, v]) => v).map(([l, v]) => kv(l, v)).join('');
@@ -336,18 +328,21 @@
     };
     const timeline = events.slice(0, 8).map(v => `<div class="ux-kv"><span>${esc(fmtDate(v.effective_date))}</span><b>${esc(eventText(v))}${v.note ? `<br><span class="s">${esc(v.note)}</span>` : ''}</b></div>`).join('');
     panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="s">${esc(e.staff_id)}</span>
-        <button type="button" class="kbd" id="panelClose" aria-label="Close panel">Esc</button></div>
-      <div style="display:flex;gap:12px;align-items:center"><div class="ava" style="width:56px;height:56px;font-size:20px" aria-hidden="true">${esc(initials(e.name))}</div>
-        <div class="grow"><h3 class="t" style="font-size:18px">${esc(e.name)}</h3><div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">${pills(e)}</div>
-        <div class="s" style="margin-top:4px">Since ${esc(fmtDate(e.status_since))}</div></div></div>
-      <div class="card"><h3>Details</h3>${details || '<p class="s">Nothing else filled in yet.</p>'}</div>
-      ${sections}
-      <div class="card"><h3>Leave</h3>${leaveRows || '<p class="s">No leave on record.</p>'}</div>
-      <div class="card"><h3>Timeline</h3>${timeline || '<p class="s">No history yet.</p>'}</div>
-      ${canWrite() ? '<div class="panel-actions"><button type="button" class="btn btn-success" style="flex:1" id="panelEdit"><span aria-hidden="true">✏️</span> Edit employee</button></div>' : ''}`;
-    $('#panelClose', panel).onclick = closePanel;
+      <div class="sheet-id"><div class="sheet-photo" aria-hidden="true">${photoHtml(e)}</div>
+        <div class="grow"><div class="s">${[e.staff_id, e.position, siteName(e.site_id)].filter(Boolean).map(esc).join(' · ')}</div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${pills(e)}</div>
+        <div class="s" style="margin-top:6px">Since ${esc(fmtDate(e.status_since))}</div></div></div>
+      <div class="sheet-grid">
+        <div class="card"><h3>Details</h3>${details || '<p class="s">Nothing else filled in yet.</p>'}</div>
+        ${sections}
+        <div class="card"><h3>Leave</h3>${leaveRows || '<p class="s">No leave on record.</p>'}</div>
+        <div class="card"><h3>Timeline</h3>${timeline || '<p class="s">No history yet.</p>'}</div>
+      </div>
+      <div class="sheet-foot"><span class="s">↑ ↓ next employee · Esc closes</span>
+        ${canWrite() ? '<button type="button" class="btn btn-success" id="panelEdit"><span aria-hidden="true">✏️</span> Edit employee</button>' : ''}</div>`;
     const pe = $('#panelEdit', panel); if (pe) pe.onclick = () => { st.mode = 'edit'; drawPanel(); };
+    // The redraw removed the focused button: keep focus in the sheet, so Esc and the arrows still reach it.
+    if (!st.sheet.el.contains(document.activeElement)) st.sheet.el.querySelector('[data-close]').focus();
   }
 
   // One input per field type; values come back in the API's own types.
@@ -377,21 +372,32 @@
     const core = st.schema.core.filter(d => !['replaces_id', 'replacement_type'].includes(d.key));
     const group = (d, id, value) => d.type === 'yesno' ? `<div class="form-group">${input(d, value, id)}</div>`
       : `<div class="form-group"><label for="${id}">${esc(d.label)}${d.required ? ' *' : ''}</label>${input(d, value, id)}</div>`;
+    let photo = e && e.photo_at ? 'keep' : null; // 'keep', null (none), or a new data URL
     panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 class="t" style="font-size:18px">${e ? `Edit ${esc(e.name)}` : 'Add employee'}</h3>
-        <button type="button" class="kbd" id="panelClose" aria-label="Close panel">Esc</button></div>
       <form class="panel-form" id="empForm" novalidate>
-        <div class="card"><h3>Details</h3>${core.map((d, i) => group(d, 'cf' + i, e ? e[d.key] : (d.key === 'status' ? 'active' : null))).join('')}</div>
+        <div class="sheet-id"><div class="sheet-photo" id="phPrev" aria-hidden="true">${photoHtml(e || { name: '' })}</div>
+          <div class="grow"><div class="t">Photo</div><div class="s">Shown on the daily log cards. JPEG, PNG or WebP.</div>
+            <div class="panel-actions" style="margin-top:8px"><label class="btn btn-outline btn-small" for="phFile"><span aria-hidden="true">📷</span> Choose photo</label>
+              <input type="file" id="phFile" accept="image/jpeg,image/png,image/webp" class="sr-only">
+              <button type="button" class="btn btn-outline btn-small" id="phDel"${photo ? '' : ' hidden'}>Remove photo</button></div></div></div>
+        <div class="sheet-grid"><div class="card"><h3>Details</h3>${core.map((d, i) => group(d, 'cf' + i, e ? e[d.key] : (d.key === 'status' ? 'active' : null))).join('')}</div>
         ${st.schema.sections.map(sec => {
           const defs = customDefs().filter(f => f.section === sec);
           return defs.length ? `<div class="card"><h3>${esc(st.schema.sections.length === 1 && sec === 'Details' ? 'Custom fields' : sec)}</h3>
             ${defs.map(f => group(f, 'cx-' + f.key, e ? e.custom[f.key] : null)).join('')}</div>` : '';
-        }).join('')}
+        }).join('')}</div>
         <p class="panel-error" id="formErr" role="alert"></p>
-        <div class="panel-actions"><button type="submit" class="btn btn-success" style="flex:1">${e ? 'Save changes' : 'Add employee'}</button>
-          <button type="button" class="btn btn-outline" id="formCancel">Cancel</button></div>
+        <div class="sheet-foot"><button type="button" class="btn btn-outline" id="formCancel">Cancel</button>
+          <button type="submit" class="btn btn-success">${e ? 'Save changes' : 'Add employee'}</button></div>
       </form>`;
-    $('#panelClose', panel).onclick = closePanel;
+    const prev = $('#phPrev', panel), del = $('#phDel', panel);
+    $('#phFile', panel).onchange = async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = '';
+      if (!f) return;
+      try { photo = await shrinkPhoto(f); prev.innerHTML = `<img src="${photo}" alt="">`; del.hidden = false; }
+      catch (err) { $('#formErr', panel).textContent = err.message; }
+    };
+    del.onclick = () => { photo = null; prev.innerHTML = photoHtml({ name: e ? e.name : '' }); del.hidden = true; };
     $('#formCancel', panel).onclick = () => { if (e) { st.mode = 'view'; drawPanel(); } else closePanel(); };
     const first = panel.querySelector('input,select,textarea'); if (first) first.focus();
     $('#empForm', panel).onsubmit = async (ev) => {
@@ -401,13 +407,15 @@
       core.forEach((d, i) => { const v = read(d, 'cf' + i); if (!e || v !== (e[d.key] ?? (d.type === 'yesno' ? false : null))) body[d.key] = v; });
       customDefs().forEach(f => { const v = read(f, 'cx-' + f.key); if (!e || v !== (e.custom[f.key] ?? (f.type === 'yesno' ? false : null))) { if (e || v !== null) custom[f.key] = v; } });
       if (Object.keys(custom).length) body.custom = custom;
-      if (e && !Object.keys(body).length) { st.mode = 'view'; return drawPanel(); }
+      const photoChanged = photo !== (e && e.photo_at ? 'keep' : null);
+      if (e && !Object.keys(body).length && !photoChanged) { st.mode = 'view'; return drawPanel(); }
       st.saving = true;
       try {
-        const saved = e ? await api('PATCH', `/api/employees/${e.id}`, body) : await api('POST', '/api/employees', body);
+        const saved = e && !Object.keys(body).length ? e : e ? await api('PATCH', `/api/employees/${e.id}`, body) : await api('POST', '/api/employees', body);
+        if (photoChanged) await (photo ? api('PUT', `/api/employees/${saved.id}/photo`, { data: photo }) : api('DELETE', `/api/employees/${saved.id}/photo`));
         await load();
         st.open = saved.id; st.mode = 'view';
-        render();
+        render(); drawPanel();
         toast(e ? `Saved ${saved.name}` : `Added ${saved.name}`, 'success');
       } catch (err) { $('#formErr', panel).textContent = err.message; }
       finally { st.saving = false; }
@@ -466,9 +474,8 @@
     const typing = ev.target.closest && ev.target.closest('input,select,textarea,[contenteditable]');
     if (ev.key === 'Escape') {
       if (document.querySelector('.bulk-menu')) return;
-      if (st.columnsOpen) { st.columnsOpen = false; render(); $('#colBtn', st.el).focus(); return; }
-      if (st.open !== null) { ev.preventDefault(); closePanel(); }
-      return;
+      if (st.columnsOpen) { st.columnsOpen = false; render(); $('#colBtn', st.el).focus(); }
+      return; // the sheet closes itself on Esc
     }
     if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing && st.undo) { ev.preventDefault(); runUndo(); return; }
     if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && st.open !== null && st.open !== 'new' && st.mode === 'view' && !typing) {
@@ -477,16 +484,15 @@
       const next = list[i + (ev.key === 'ArrowDown' ? 1 : -1)];
       if (!next) return;
       ev.preventDefault();
-      st.open = next.id; st.opener = String(next.id);
-      render();
-      const row = st.el.querySelector(`[data-openid="${next.id}"]`); if (row) { row.focus(); row.scrollIntoView({ block: 'nearest' }); }
+      st.open = next.id;
+      drawPanel();
     }
   });
 
   // The header search sends its text here.
   $('#globalSearch').addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter') return;
-    st.q = ev.target.value.trim(); st.status = 'all'; st.filters = {}; st.viewId = null; st.open = null; st.selected.clear();
+    st.q = ev.target.value.trim(); st.status = 'all'; st.filters = {}; st.viewId = null; st.selected.clear(); closePanel();
     ev.target.value = '';
     if (location.hash === '#/employees') render(); else location.hash = '#/employees';
   });
@@ -504,10 +510,10 @@
       if (want) {
         st.q = ''; st.status = 'all'; st.viewId = null; st.selected.clear(); st.mode = 'view';
         st.filters = want.site_id ? { site_id: String(want.site_id) } : {};
-        st.open = want.id && st.all.some(e => e.id === want.id) ? want.id : null;
+        closePanel();
       }
       if (st.el === el) render();
-      if (want && want.id) { const p = $('#panel', el); if (p) p.focus(); }
+      if (want && want.id && st.all.some(e => e.id === want.id)) openPanel(want.id, 'view', null);
     },
     undo: runUndo,
   };

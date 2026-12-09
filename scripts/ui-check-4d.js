@@ -308,7 +308,8 @@ async function xlsx(file, rows) {
     await input.fill('daniel okafor');
     await page.locator('#qk0', { hasText: 'Daniel Okafor' }).waitFor();
     await input.press('Enter');
-    await page.locator('#panel', { hasText: 'Daniel Okafor' }).waitFor();
+    await page.getByRole('dialog', { name: 'Daniel Okafor' }).getByText('Timeline').waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => location.hash), '#/employees');
     // Esc closes and focus goes back
     await page.keyboard.press('Control+k');

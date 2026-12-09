@@ -261,7 +261,10 @@
       st.el = el; st.modal = null;
       if (!st.week) { st.week = mondayOf(todayIso()); st.month = todayIso().slice(0, 7); }
       if (!st.employees.length) el.innerHTML = '<p class="s">Loading leave…</p>';
+      // The daily log's "Leave…" names an employee and a day (openOn): open Add leave for them.
+      const want = this.openOn; this.openOn = null;
       await loadInto(el, load, render);
+      if (want && canWrite()) { openModal(null, null); Object.assign(st.modal, { employee_id: want.employee_id, from_date: want.date, to_date: want.date }); render(); const t = st.el.querySelector('#lvType'); if (t) t.focus(); }
     },
   };
 })();

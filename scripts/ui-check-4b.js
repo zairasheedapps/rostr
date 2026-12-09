@@ -74,7 +74,7 @@ async function seed() {
 
 async function setupPage(context, base) {
   const page = await context.newPage();
-  page.on('request', r => { const h = new URL(r.url()).host; if (h !== base.host) problems.push(`request to another host: ${r.url()}`); });
+  page.on('request', r => { const h = new URL(r.url()).host; if (!/^(blob|data):/.test(r.url()) && h !== base.host) problems.push(`request to another host: ${r.url()}`); });
   page.on('console', m => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   await page.addInitScript(css => addEventListener('DOMContentLoaded', () => {
@@ -182,38 +182,45 @@ const statusPressed = (page) => page.locator('.status-btn[aria-pressed=true]').i
     await shoot(page, 'view');
     await page.getByRole('button', { name: 'All employees', exact: true }).click();
 
-    // ---- side panel: open by name, arrows move, Esc closes and gives focus back, edit saves
+    // ---- employee sheet: open by name, arrows move, Esc closes and gives focus back, edit (with a photo) saves
     await page.getByRole('button', { name: 'Daniel Okafor', exact: true }).first().click();
-    const panel = page.getByRole('complementary', { name: 'Employee panel' });
+    const panel = page.getByRole('dialog', { name: 'Daniel Okafor' });
     await panel.getByText('Timeline').waitFor();
     const ptext = await panel.innerText();
-    assert.match(ptext, /Daniel Okafor/);
     assert.match(ptext, /On leave until/);
     assert.match(ptext, /Safety card expiry/);
     assert.match(ptext, /Annual ·/);
     assert.match(ptext, /Site: Riverside Mall → Harbor Tower/);
-    await page.evaluate(() => scrollTo(0, 0));
+    const box = await panel.locator('.modal-content').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - 640) < 4, 'the sheet is centred');
     await shoot(page, 'panel');
     await page.keyboard.press('ArrowDown');
-    await page.waitForFunction(() => !/Daniel Okafor/.test(document.querySelector('#panel h3')?.textContent || 'Daniel Okafor'));
+    await page.waitForFunction(() => document.querySelector('.emp-sheet h2').textContent !== 'Daniel Okafor');
     await page.keyboard.press('ArrowUp');
-    await panel.locator('h3', { hasText: 'Daniel Okafor' }).waitFor();
+    await panel.getByText('Timeline').waitFor();
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#panel').count(), 0);
+    assert.equal(await page.locator('.modal').count(), 0);
     assert.equal(await page.evaluate(() => document.activeElement.dataset.openid), String(data.ids['Daniel Okafor']));
 
     await page.getByRole('button', { name: 'Edit Daniel Okafor' }).click();
-    await panel.getByLabel('Position').waitFor();
-    await panel.getByLabel('Position').selectOption('Driver');
-    await panel.getByLabel('Shoe size').fill('44');
+    const form = page.getByRole('dialog', { name: 'Edit Daniel Okafor' });
+    await form.getByLabel('Position').waitFor();
+    await form.getByLabel('Position').selectOption('Driver');
+    await form.getByLabel('Shoe size').fill('44');
+    const png = await page.screenshot({ clip: { x: 0, y: 0, width: 60, height: 80 } });
+    await form.locator('#phFile').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: png });
+    await form.locator('#phPrev img').waitFor();
     await shoot(page, 'edit');
-    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await form.getByRole('button', { name: 'Save changes' }).click();
     await panel.getByText('Timeline').waitFor();
     const daniel = await api('GET', `/api/employees/${data.ids['Daniel Okafor']}`);
     assert.equal(daniel.position, 'Driver');
     assert.equal(daniel.custom.shoe_size, 44);
     assert.equal(daniel.name, 'Daniel Okafor'); // untouched keys stay
+    assert.ok(daniel.photo_at, 'the photo was saved');
+    await panel.locator('.sheet-photo img').waitFor();
     await page.keyboard.press('Escape');
+    await page.locator(`.emp-card[data-id="${daniel.id}"] .emp-ava img`).waitFor();
 
     // ---- bulk: select 3 at Harbor Tower, move to Riverside Mall, Undo; then a status change undone with Ctrl+Z
     const picks = all.filter(e => e.site_id === data.sites['Harbor Tower']).slice(0, 3).map(e => e.id);

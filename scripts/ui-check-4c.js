@@ -97,7 +97,7 @@ async function setupPage(context, base) {
   return page;
 }
 
-const CUT = ['.dl-row .t', '.dl-row .s', '.dl-chip', '.dl-st', '.ux-week .t', '.ux-bar', '.dx-row-main b', '.dx-row-main span', '.dx-proj-name', '.dx-gaps',
+const CUT = ['.dl-stat span', '.dl-seg button', '.kc-seg button', '.ux-week .t', '.ux-bar', '.dx-row-main b', '.dx-row-main span', '.dx-proj-name', '.dx-gaps',
   '.lv-gn', '.lv-item .t', '.lv-item .s', '.lv-type', '.lv-state', '.mp-table th', '.mp-table td', '.mp-head h3', '.wrow .t', '.wrow .s', '.tile .s', '.mp-tile .s', '.tok'];
 
 async function checkPage(page, name) {
@@ -141,7 +141,24 @@ async function shoot(page, name) {
 }
 
 const toastSays = (page, re) => page.locator('#toast.active').filter({ hasText: re }).waitFor();
-const rowOf = (page, id) => page.locator(`.dl-row[data-row="${id}"]`);
+const cardOf = (page, id) => page.locator(`.kc[data-id="${id}"]`);
+const stateIn = async (id) => (await api('GET', `/api/daily-log?date=${TODAY}`)).rows.find(r => r.employee.id === id);
+
+// Placeholder faces (drawn here, not real people) for about half the employees, so the cards show photos.
+async function seedPhotos(browser, ids) {
+  const p = await browser.newPage({ viewport: { width: 240, height: 320 } });
+  const skins = ['#C68E6A', '#8D5A3B', '#E0B48F', '#A8744F', '#F1C9A5'], bgs = ['#F6D7C3', '#D6E4F5', '#DDEFD9', '#F3E0F0', '#FCEBC4'];
+  let i = 0;
+  for (const id of Object.values(ids)) {
+    if (i++ % 2) continue;
+    await p.setContent(`<body style="margin:0"><svg width="240" height="320" viewBox="0 0 120 160"><rect width="120" height="160" fill="${bgs[i % 5]}"/>
+      <ellipse cx="60" cy="160" rx="52" ry="46" fill="#4B5563"/><rect x="50" y="88" width="20" height="22" rx="8" fill="${skins[i % 5]}"/>
+      <ellipse cx="60" cy="68" rx="23" ry="27" fill="${skins[i % 5]}"/><path d="M36 64c0-20 12-30 24-30s24 10 24 30c-6-10-16-14-24-14s-18 4-24 14z" fill="#2B1B12"/></svg></body>`);
+    const png = await p.screenshot({ type: 'png' });
+    await api('PUT', `/api/employees/${id}/photo`, { data: png.toString('base64') });
+  }
+  await p.close();
+}
 
 (async () => {
   const srv = await start({ port: 0, dir: path.join(tmp, 'data') });
@@ -150,6 +167,7 @@ const rowOf = (page, id) => page.locator(`.dl-row[data-row="${id}"]`);
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
   try {
     const data = await seed();
+    await seedPhotos(browser, data.ids);
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor: 2, colorScheme: 'light' });
     const page = await setupPage(context, base);
 
@@ -184,73 +202,72 @@ const rowOf = (page, id) => page.locator(`.dl-row[data-row="${id}"]`);
     await page.locator('#dashDate').dispatchEvent('change');
     await page.locator('.dash-topbar', { hasText: 'Live view' }).waitFor();
     await page.getByRole('link', { name: 'Mark now' }).first().click();
-    await page.locator('.dl-row').first().waitFor();
+    await page.locator('.kc').first().waitFor();
 
     // ---------------- Daily log ----------------
     assert.equal(await page.locator('#dlDate').inputValue(), TODAY);
     const log0 = await api('GET', `/api/daily-log?date=${TODAY}`);
+    assert.equal(await page.locator('.kc').count(), log0.rows.length);
+    assert.ok(await page.locator('.kc-ph img').count() > 5, 'cards show photos');
+    assert.match(await page.locator('.dl-stat.s-waiting').innerText(), new RegExp(`^${log0.rows.filter(r => r.state === 'unmarked').length}\\s+⏳ Waiting$`));
     const free = log0.rows.filter(r => r.state === 'unmarked' && !data.yAbsent.includes(r.employee.id) && r.employee.name !== data.long);
     const T = free[3].employee, U = free[9].employee;
-    // type the end of a badge number: the page suggests the match, Enter takes it
-    const typeIn = page.getByLabel('Absent badge number or name');
-    await typeIn.fill(T.staff_id.slice(-4));
-    await page.getByRole('option').first().waitFor();
-    assert.match(await page.getByRole('option').first().innerText(), new RegExp(`${T.name} · ${T.staff_id}`));
-    await shoot(page, 'daily-log-typing');
-    await typeIn.press('Enter');
-    await rowOf(page, T.id).and(page.locator('.absent')).waitFor();
-    await page.getByLabel(`Reason ${T.name} is absent`).fill('Doctor visit');
-    // a name with a note goes through /api/daily-log/match
-    await page.getByLabel('Absent badge number or name').fill(`${U.name} - late bus`);
-    await page.getByLabel('Absent badge number or name').press('Enter');
-    await page.locator('#typeMsg', { hasText: '1 employee marked absent' }).waitFor();
-    assert.equal(await page.getByLabel(`Reason ${U.name} is absent`).inputValue(), 'late bus');
-    // a pasted list of bare badge numbers: each line placed by its badge ending
+    // one tap saves: T present, U absent, then Undo puts U back to waiting
+    await cardOf(page, T.id).getByRole('button', { name: '✓ Present' }).click();
+    await cardOf(page, T.id).and(page.locator('.present')).waitFor();
+    assert.equal((await stateIn(T.id)).state, 'present');
+    await cardOf(page, U.id).getByRole('button', { name: '✕ Absent' }).click();
+    await toastSays(page, new RegExp(`${U.name}: absent`));
+    assert.equal((await stateIn(U.id)).state, 'absent');
+    await page.locator('#toast').getByRole('button', { name: 'Undo' }).click();
+    await toastSays(page, /Put back/);
+    await cardOf(page, U.id).and(page.locator('.waiting')).waitFor();
+    assert.equal((await stateIn(U.id)).state, 'unmarked');
+    // ⋯ opens the sheet: Absent with a reason chip, Done saves
+    await cardOf(page, U.id).getByRole('button', { name: `More for ${U.name}` }).click();
+    const sheet = page.getByRole('dialog', { name: U.name });
+    await sheet.getByRole('button', { name: '✕ Absent' }).click();
+    await sheet.getByRole('button', { name: 'Sick' }).click();
+    await shoot(page, 'daily-log-sheet');
+    await sheet.getByRole('button', { name: 'Done' }).click();
+    await cardOf(page, U.id).locator('.kc-why', { hasText: 'Sick' }).waitFor();
+    assert.deepEqual(Object.values((({ state, remark }) => ({ state, remark }))(await stateIn(U.id))), ['absent', 'Sick']);
+    // Type absent list: badge endings are placed, an unknown line stays in the box with a message
     const V = free.slice(12, 15).map(r => r.employee);
-    await page.locator('#typeInput').evaluate((el, text) => {
-      const dt = new DataTransfer(); dt.setData('text/plain', text);
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-    }, V.map(e => e.staff_id.slice(-4)).join('\n'));
-    await page.locator('#typeMsg', { hasText: '3 employees marked absent' }).waitFor();
-    for (const e of V) await rowOf(page, e.id).and(page.locator('.absent')).waitFor();
-    for (const e of V) await page.getByRole('button', { name: `Remove ${e.name} from absent` }).click();
-    await page.getByLabel('Absent badge number or name').fill('zzqx');
-    await page.getByLabel('Absent badge number or name').press('Enter');
-    await page.locator('#typeMsg', { hasText: 'Not found: “zzqx”' }).waitFor();
-    await page.getByLabel('Absent badge number or name').fill('');
-    // Same as yesterday adds yesterday's two absent
+    await page.getByRole('button', { name: 'Type absent list' }).click();
+    const ts = page.getByRole('dialog', { name: 'Type the absent list' });
+    await ts.getByLabel('Absent list').fill([...V.map(e => e.staff_id.slice(-4)), 'zzqx'].join('\n'));
+    await ts.getByRole('button', { name: 'Mark absent' }).click();
+    await ts.locator('#absMsg', { hasText: 'Not found: “zzqx”' }).waitFor();
+    assert.equal(await ts.getByLabel('Absent list').inputValue(), 'zzqx');
+    await ts.getByRole('button', { name: 'Cancel' }).click();
+    for (const e of V) assert.equal((await stateIn(e.id)).state, 'absent');
+    // Same as yesterday marks yesterday's two absent; Ctrl+Z undoes it
     await page.getByRole('button', { name: 'Same as yesterday' }).click();
-    await page.locator('#typeMsg', { hasText: 'Copied 2 absent employees' }).waitFor();
-    for (const id of data.yAbsent) await rowOf(page, id).and(page.locator('.absent')).waitFor();
-    assert.match(await page.locator('.dl-sum').innerText(), /4 absent.*● unsaved/s);
+    await toastSays(page, /2 employees marked absent/);
+    for (const id of data.yAbsent) assert.equal((await stateIn(id)).state, 'absent');
+    assert.equal((await stateIn(data.yAbsent[0])).remark, 'Bus strike');
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+z');
+    await toastSays(page, /Put back 2 marks/);
+    for (const id of data.yAbsent) assert.equal((await stateIn(id)).state, 'unmarked');
+    await page.getByRole('button', { name: 'Same as yesterday' }).click();
+    await toastSays(page, /2 employees marked absent/);
     await page.evaluate(() => scrollTo(0, 0));
     await shoot(page, 'daily-log');
-    // Ctrl+S saves the day: the four absent, everyone else present, leave untouched
-    await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Control+s');
-    await toastSays(page, /^.*Saved .*: \d+ present, 4 absent/);
+    // Set the other N present: fills only the waiting, keeps every saved mark
+    const waiting = (await api('GET', `/api/daily-log?date=${TODAY}`)).rows.filter(r => r.state === 'unmarked').length;
+    await page.getByRole('button', { name: `Set the other ${waiting} present` }).click();
+    await toastSays(page, new RegExp(`Set ${waiting} employees present`));
     const log1 = await api('GET', `/api/daily-log?date=${TODAY}`);
-    const absentIds = log1.rows.filter(r => r.state === 'absent').map(r => r.employee.id).sort();
-    assert.deepEqual(absentIds, [T.id, U.id, ...data.yAbsent].sort());
-    assert.equal(log1.rows.find(r => r.employee.id === T.id).remark, 'Doctor visit');
-    assert.equal(log1.rows.find(r => r.employee.id === data.yAbsent[0]).remark, 'Bus strike');
     assert.equal(log1.rows.filter(r => r.state === 'unmarked').length, 0);
+    assert.deepEqual(log1.rows.filter(r => r.state === 'absent').map(r => r.employee.id).sort(), [U.id, ...V.map(e => e.id), ...data.yAbsent].sort());
     assert.ok(log1.rows.some(r => r.state === 'leave'));
-    // edit the day: U back to present with the keyboard (focus the row, press P), then save
-    await rowOf(page, U.id).focus();
-    await page.keyboard.press('p');
-    await rowOf(page, U.id).and(page.locator('.present')).waitFor();
-    await page.getByRole('button', { name: 'Save day' }).click();
-    await toastSays(page, /3 absent/);
-    assert.equal((await api('GET', `/api/daily-log?date=${TODAY}`)).rows.find(r => r.employee.id === U.id).state, 'present');
-    // delete one day's entry, then Undo
-    await page.getByRole('button', { name: `Clear the saved mark for ${T.name}` }).click();
-    await toastSays(page, new RegExp(`Cleared the mark for ${T.name}`));
-    assert.equal((await api('GET', `/api/daily-log?date=${TODAY}`)).rows.find(r => r.employee.id === T.id).state, 'unmarked');
-    await page.locator('#toast').getByRole('button', { name: 'Undo' }).click();
-    await toastSays(page, /Mark put back/);
-    const tBack = (await api('GET', `/api/daily-log?date=${TODAY}`)).rows.find(r => r.employee.id === T.id);
-    assert.deepEqual([tBack.state, tBack.remark], ['absent', 'Doctor visit']);
+    assert.equal(await page.getByRole('button', { name: 'All marked' }).isDisabled(), true);
+    // the Absent tile shows only the absent cards
+    await page.locator('.dl-stat.s-absent').click();
+    assert.equal(await page.locator('.kc').count(), 6);
+    await page.locator('.dl-stat.s-absent').click();
 
     // ---------------- Leave ----------------
     await page.goto(base.href + '#/leave');
@@ -341,10 +358,10 @@ const rowOf = (page, id) => page.locator(`.dl-row[data-row="${id}"]`);
       assert.equal(await p.getByRole('button', { name: '+ Set seats' }).count(), 0, `${role} must not see Set seats`);
       assert.equal(await p.locator('.mp-in').count(), 0);
       await p.goto(base.href + '#/daily-log');
-      await p.locator('.dl-row').first().waitFor();
+      await p.locator('.kc').first().waitFor();
       const canMark = role === 'supervisor';
-      assert.equal(await p.getByRole('button', { name: 'Save day' }).count(), canMark ? 1 : 0, `${role}: Save day`);
-      assert.equal(await p.getByLabel('Absent badge number or name').count(), canMark ? 1 : 0);
+      assert.equal(await p.locator('[data-mark]').count() > 0, canMark, `${role}: Present and Absent buttons`);
+      assert.equal(await p.getByRole('button', { name: 'Type absent list' }).count(), canMark ? 1 : 0);
       if (!canMark) assert.match(await p.locator('.notice').first().innerText(), /You can view the log/);
       await p.goto(base.href + '#/leave');
       await p.locator('.lv-card').first().waitFor();

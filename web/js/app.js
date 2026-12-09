@@ -23,6 +23,27 @@ const fmtDate = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) 
   return isNaN(t) ? d : t.toLocaleDateString('en-GB', opts);
 };
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+// An employee's photo, or their initials when there is none. Decorative: the name is always next to it.
+const photoHtml = (e) => (e.photo_at ? `<img src="/api/employees/${e.id}/photo?v=${encodeURIComponent(e.photo_at)}" alt="" loading="lazy">`
+  : `<span class="ini">${esc(initials(e.name))}</span>`);
+// Shrinks a picked picture to at most 480x640 JPEG in the page, so uploads stay small (the server takes up to 600 KB).
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return reject(new Error('Pick a JPEG, PNG or WebP picture.'));
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 480 / img.width, 640 / img.height);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This picture could not be read.')); };
+    img.src = url;
+  });
+}
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 // One toast at a time, role=status so screen readers hear it. onUndo adds an Undo button.
@@ -40,11 +61,11 @@ function toast(msg, kind = 'success', onUndo = null) {
 
 // In-page dialog over everything (never window.confirm/prompt). Esc, the ✕ and a click outside close it;
 // focus goes back where it was. body/footer are HTML; returns { el, close }.
-function openDialog({ title, body, footer = '', width = 520, onClose = null }) {
+function openDialog({ title, body, footer = '', width = 520, onClose = null, cls = '' }) {
   const back = document.activeElement;
   const id = 'dlg' + Math.random().toString(36).slice(2, 8);
   const el = document.createElement('div');
-  el.className = 'modal active';
+  el.className = 'modal active' + (cls ? ' ' + cls : '');
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', id + 't');
   el.innerHTML = `<div class="modal-content" style="max-width:${width}px">
     <div class="modal-header"><h2 id="${id}t">${esc(title)}</h2><button type="button" class="modal-close-btn" data-close aria-label="Close">✕</button></div>
