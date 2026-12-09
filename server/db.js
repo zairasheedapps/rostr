@@ -97,6 +97,9 @@ CREATE TABLE saved_views (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, entity TEXT NOT NULL,
   name TEXT NOT NULL, query TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   UNIQUE (user_id, entity, name));
+`, `
+-- 6: date fields can warn ahead. remind_days = how many days before the date it shows under Needs attention (null = off).
+ALTER TABLE fields ADD COLUMN remind_days INTEGER;
 `];
 
 // Inside a transaction a nested tx becomes a savepoint, so a failed inner step undoes only itself.

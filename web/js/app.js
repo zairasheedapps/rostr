@@ -38,6 +38,58 @@ function toast(msg, kind = 'success', onUndo = null) {
   t._hide = setTimeout(() => t.classList.remove('active'), onUndo ? 12000 : 5000);
 }
 
+// In-page dialog over everything (never window.confirm/prompt). Esc, the ✕ and a click outside close it;
+// focus goes back where it was. body/footer are HTML; returns { el, close }.
+function openDialog({ title, body, footer = '', width = 520, onClose = null }) {
+  const back = document.activeElement;
+  const id = 'dlg' + Math.random().toString(36).slice(2, 8);
+  const el = document.createElement('div');
+  el.className = 'modal active';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', id + 't');
+  el.innerHTML = `<div class="modal-content" style="max-width:${width}px">
+    <div class="modal-header"><h2 id="${id}t">${esc(title)}</h2><button type="button" class="modal-close-btn" data-close aria-label="Close">✕</button></div>
+    <div class="dlg-body">${body}</div>${footer ? `<div class="modal-footer">${footer}</div>` : ''}</div>`;
+  let open = true;
+  const close = () => {
+    if (!open) return; open = false;
+    el.remove();
+    if (onClose) onClose();
+    if (back && back.isConnected) back.focus();
+  };
+  el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } });
+  el.addEventListener('mousedown', (ev) => { if (ev.target === el) close(); });
+  el.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+  document.body.append(el);
+  const first = el.querySelector('.dlg-body input, .dlg-body select, .dlg-body textarea, .modal-footer .btn:last-child');
+  (first || el.querySelector('[data-close]')).focus();
+  return { el, close };
+}
+
+// Asks before something that cannot be undone. ask = { label, type } adds an input whose value is returned.
+// Resolves to false (cancelled), true, or the typed value.
+function confirmBox({ title, text, ok = 'OK', danger = false, ask = null, ask2 = null }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const field = (a, n) => (a ? `<div class="form-group"><label for="cfIn${n}">${esc(a.label)}</label><input id="cfIn${n}" type="${a.type || 'text'}" autocomplete="off"></div>` : '');
+    const d = openDialog({
+      title, width: 480,
+      body: `<p class="dlg-text">${esc(text)}</p><div class="error-message" id="cfErr" role="alert"></div>${field(ask, 1)}${field(ask2, 2)}`,
+      footer: `<button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn ${danger ? 'btn-danger' : 'btn-success'}" id="cfOk">${esc(ok)}</button>`,
+      onClose: () => { if (!done) resolve(false); },
+    });
+    d.el.querySelectorAll('[data-close]').forEach(b => b.onclick = d.close);
+    const go = () => {
+      const v1 = ask ? d.el.querySelector('#cfIn1').value : null;
+      const v2 = ask2 ? d.el.querySelector('#cfIn2').value : null;
+      if ((ask && !v1) || (ask2 && !v2)) { const e = d.el.querySelector('#cfErr'); e.textContent = 'Fill in every box first.'; e.classList.add('show'); return; }
+      done = true; d.close();
+      resolve(ask2 ? [v1, v2] : ask ? v1 : true);
+    };
+    d.el.querySelector('#cfOk').onclick = go;
+    d.el.querySelectorAll('input').forEach(i => i.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+  });
+}
+
 // Loads a screen's data, then draws it; a failed load shows the error instead.
 async function loadInto(el, load, render) {
   try { await load(); } catch (e) {
@@ -260,15 +312,15 @@ function showRecover(company) {
 
 // ---------------- shell: header, tabs, router ----------------
 
-// Screens without a file in web/screens/ yet show which step of phase 4 builds them.
+// Every tab. Screens without a file in web/screens/ show which step of phase 4 builds them.
 const ROUTES = [
   { path: 'dashboard', icon: '📊', label: 'Dashboard', step: '4c' },
   { path: 'employees', icon: '👥', label: 'Employees', step: '4b' },
   { path: 'daily-log', icon: '📝', label: 'Daily log', step: '4c' },
   { path: 'leave', icon: '🌴', label: 'Leave', step: '4c' },
   { path: 'manpower', icon: '📐', label: 'Manpower', step: '4c' },
-  { path: 'import', icon: '📥', label: 'Import', step: '4d' },
-  { path: 'settings', icon: '⚙️', label: 'Settings', step: '4d' },
+  { path: 'import', icon: '📥', label: 'Import' },
+  { path: 'settings', icon: '⚙️', label: 'Settings' },
 ];
 
 function showApp() {
@@ -284,9 +336,12 @@ function showApp() {
   route();
 }
 
+// #/settings/fields: the first part picks the tab, the rest (subpath()) is the screen's own.
+const subpath = () => location.hash.replace(/^#\/?/, '').split('/').slice(1).join('/');
+
 function route() {
   if (!me) return;
-  const path = location.hash.replace(/^#\/?/, '');
+  const path = location.hash.replace(/^#\/?/, '').split('/')[0];
   const r = ROUTES.find(x => x.path === path);
   if (!r) return location.replace('#/dashboard'); // fires hashchange, which routes again
   document.title = `Rostr · ${r.label}`;

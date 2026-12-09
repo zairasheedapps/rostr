@@ -222,7 +222,8 @@ async function commit(db, b, { canCreate = true } = {}) {
           if (existing) { records.update(db, 'employee', existing.id, body); out.updated++; } else { records.create(db, 'employee', body); out.created++; }
         } catch (e) {
           if (!e.status) throw e;
-          fail(e.code === 'duplicate' ? staff : (maps.find(m => e.message.startsWith(m.label ?? m.header))?.header ?? null), e.message);
+          if (e.code === 'duplicate') fail(staff, `${sid} is already used by another employee in Rostr`);
+          else fail(maps.find(m => e.message.startsWith(m.label ?? m.header))?.header ?? null, e.message);
         }
       }
     }

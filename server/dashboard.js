@@ -4,6 +4,7 @@ const calendar = require('./calendar');
 const leaves = require('./leaves');
 const manpower = require('./manpower');
 const { workingOn, openSlots } = require('./working');
+const { expiring } = require('./reminders');
 
 const NONE = 'unassigned'; // key for employees with no value in that field
 function tally(rows, pick) {
@@ -49,6 +50,7 @@ function dashboard(db, qs) {
     manpower: { required: mp.required, roster: mp.roster, shortage: mp.shortage, to_be_filled: mp.to_be_filled, to_be_added: mp.to_be_added, excess: mp.excess },
     open_slots: { count: slots.length, older_than_30: slots.filter(s => s.days_vacant > 30).length },
     returning_soon: leaves.returning(db, D, 7).length,
+    expiring: expiring(db, D), // date fields with a reminder: due soon or already past
     attendance_rate_30d: rate.n ? rate.p / rate.n : null,
     new_hires_30d: count(db, 'SELECT COUNT(*) AS n FROM employees WHERE deleted_at IS NULL AND joining_date BETWEEN ? AND ?', from30, D),
     left_30d: count(db, `SELECT COUNT(*) AS n FROM employees w WHERE w.deleted_at IS NULL AND (w.last_working_date BETWEEN ? AND ?

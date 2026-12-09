@@ -20,6 +20,8 @@ const backup = require('./backup');
 const workspace = require('./workspace');
 const views = require('./views');
 const bulk = require('./bulk');
+const sample = require('./sample');
+const { dayReport } = require('./report');
 
 const BODY_LIMIT = 1024 * 1024;
 const IMPORT_LIMIT = 14 * 1024 * 1024; // a 10 MB xlsx is about 13.4 MB as base64 JSON
@@ -132,6 +134,9 @@ on('DELETE', '/api/requirements/:id', 'manager', c => [200, manpower.removeRequi
 on('GET', '/api/manpower/check', 'any', c => [200, manpower.check(c.db, c.q)]);
 on('GET', '/api/manpower', 'any', c => [200, manpower.manpower(c.db, c.q)]);
 on('GET', '/api/dashboard', 'any', c => [200, dashboard(c.db, c.q)]);
+on('GET', '/api/report/day', 'any', c => [200, dayReport(c.db, c.q)]);
+on('GET', '/api/getting-started', 'any', c => [200, sample.progress(c.db)]);
+on('POST', '/api/sample-data', 'manager', c => [201, sample.load(c.db)]);
 
 // An export handler resolves to { name, buffer }; the router sends it as a download.
 const download = (fn) => async c => { const { name, buffer } = await fn(c.db, c.q); return [200, buffer, name, XLSX]; };

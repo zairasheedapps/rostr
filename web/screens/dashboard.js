@@ -2,7 +2,9 @@
 // Dashboard (4c): Needs attention, the hero card (people working, seats filled), the staffing board
 // (one square per seat, by site), who is away now, open seats, and the attendance tiles.
 // Data: /api/dashboard, /api/manpower, /api/leaves/returning, plus the day's log, open slots and today's leave.
-// Not built here (no data yet): date-field reminders (step 4d) and a cross-employee "recent moves" feed.
+// 4d: date fields that warn ahead (dash.expiring) join Needs attention; a new workspace shows the getting-started
+// checklist (/api/getting-started) and, when empty, a "Load sample data" button for managers; Share opens the day's
+// report text (/api/report/day) to copy or print. Not built: a cross-employee "recent moves" feed.
 
 (() => {
   const st = { el: null, date: null, d: null };
@@ -10,13 +12,14 @@
 
   async function load(date) {
     const q = `date=${date}`;
-    const [dash, mp, returning, log, slots, away, sites] = await Promise.all([
+    const [dash, mp, returning, log, slots, away, sites, progress] = await Promise.all([
       api('GET', `/api/dashboard?${q}`), api('GET', `/api/manpower?${q}`), api('GET', '/api/leaves/returning?days=7'),
       api('GET', `/api/daily-log?${q}`), api('GET', '/api/employees/open-slots'),
       api('GET', `/api/leaves?from=${date}&to=${date}&status=approved`), api('GET', '/api/sites?size=500&sort=name'),
+      api('GET', '/api/getting-started'),
     ]);
     st.date = dash.date;
-    st.d = { dash, mp, returning, log, slots, away, sites: sites.items };
+    st.d = { dash, mp, returning, log, slots, away, sites: sites.items, progress };
   }
 
   const siteName = (id) => (st.d.sites.find(s => s.id === id) || {}).name || 'No site';
@@ -52,14 +55,23 @@
         if (sites.length > 3) items.push({ ico: '📝', t: `${plural(sites.length - 3, 'more site')} not fully marked ${when}`, s: `${plural(dash.unmarked, 'employee')} not marked in all`, act: 'Open log', href: '#/daily-log', date: st.date });
       }
     }
-    // 2. open seats, longest first
+    // 2. date fields that warn ahead: one line per field, expired first
+    const byField = new Map();
+    for (const x of dash.expiring) { if (!byField.has(x.field_label)) byField.set(x.field_label, []); byField.get(x.field_label).push(x); }
+    for (const [label, list] of byField) {
+      const gone = list.filter(x => x.days_left < 0), due = list.filter(x => x.days_left >= 0);
+      const parts = [gone.length && `${gone.length} expired`, due.length && `${due.length} due within ${plural(list[0].remind_days, 'day')}`].filter(Boolean);
+      const when = (x) => (x.days_left < 0 ? `expired ${short(x.date)}` : x.days_left === 0 ? 'today' : short(x.date));
+      items.push({ ico: '⏰', t: `${label}: ${parts.join(', ')}`, s: names(list.map(x => `${x.name} (${when(x)})`)), act: 'See employees', href: '#/employees', primary: gone.length > 0 });
+    }
+    // 3. open seats, longest first
     const open = [...slots].sort((a, b) => b.days_vacant - a.days_vacant);
     for (const o of open.slice(0, 2)) {
       items.push({ ico: '🪑', t: `${o.position || 'A'} seat at ${siteName(o.site_id)} open ${plural(o.days_vacant, 'day')}`,
         s: o.last_working_date ? `Since ${o.employee.name} left on ${short(o.last_working_date)}` : `Since ${o.employee.name} left`, act: 'See manpower', href: '#/manpower' });
     }
     if (open.length > 2) items.push({ ico: '🪑', t: `${open.length - 2} more open seats`, s: `${dash.open_slots.older_than_30} open for more than 30 days`, act: 'See manpower', href: '#/manpower' });
-    // 3. coming back from leave
+    // 4. coming back from leave
     const tomorrow = addDaysIso(today, 1);
     const back = returning.filter(l => l.return_date === tomorrow);
     const week = returning.filter(l => l.return_date > tomorrow);
@@ -69,9 +81,56 @@
     return items;
   }
 
+  // Getting started: what a new workspace still needs. Managers only (inviting users and settings are theirs).
+  const HIDE = 'rostr-hide-setup';
+  function checklist() {
+    const p = st.d.progress;
+    const steps = [
+      ['Name your company', true, '#/settings/workspace'],
+      [p.sites ? `Add sites (${p.sites})` : 'Add your sites', p.sites > 0, '#/settings/lists'],
+      [p.positions ? `Add positions (${p.positions})` : 'Add the positions people work in', p.positions > 0, '#/settings/lists'],
+      [p.employees ? `Add employees (${p.employees})` : 'Import your employees from Excel', p.employees > 0, '#/import'],
+      ['Mark your first day', p.marked_days > 0, '#/daily-log'],
+      ['Invite a supervisor', p.users > 1, '#/settings/users'],
+    ];
+    const done = steps.filter(x => x[1]).length;
+    const now = steps.findIndex(x => !x[1]);
+    return { done, total: steps.length, html: `<section class="ux-setup" aria-labelledby="setupTitle">
+      <div class="ux-setup-head"><h3 id="setupTitle">Set up Rostr</h3><span class="pill">${done} of ${steps.length} done</span>
+        ${p.employees ? '<button type="button" class="ux-setup-hide" id="hideSetup">Hide this</button>' : '<span class="s">About 10 minutes</span>'}</div>
+      <div class="meter" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><span style="width:${Math.round((done / steps.length) * 100)}%"></span></div>
+      <ol class="ux-steps">${steps.map(([t, ok, href], i) => `<li class="step${i === now ? ' now' : ''}"><span aria-hidden="true">${ok ? '✅' : '⬜'}</span>
+        ${ok ? `<s>${esc(t)}</s><span class="sr-only">(done)</span>` : i === now ? `<b>${esc(t)}</b>` : esc(t)}${i === now ? `<a class="go" href="${href}">Start<span class="sr-only">: ${esc(t)}</span></a>` : ''}</li>`).join('')}</ol>
+    </section>` };
+  }
+
+  function firstRun() {
+    const el = st.el;
+    const p = st.d.progress;
+    const zero = (cls, ico, l, s) => `<div class="tile ${cls}"><div class="n">0</div><div class="l"><span aria-hidden="true">${ico}</span> ${l}</div><div class="s">${s}</div></div>`;
+    el.innerHTML = `<div class="dash-topbar"><div><h2><span aria-hidden="true">📊</span> ${esc(fmtDate(st.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</h2>
+        <div class="s">New workspace · ${plural(p.sites, 'site')} · no employees yet</div></div></div>
+      ${isManager() ? checklist().html : '<div class="notice" role="note">A manager is still setting up Rostr. Employees, the daily log and leave show here once they are added.</div>'}
+      <div class="stats-grid">${zero('dst-green', '✅', 'Present', 'Mark your first day')}${zero('dst-red', '❌', 'Absent', 'Nothing to show yet')}
+        ${zero('dst-amber', '🌴', 'On leave', 'Nothing to show yet')}${zero('dst-gray', '⬜', 'Not marked', 'Nothing to show yet')}${zero('dst-purple', '👥', 'Total', 'Add employees first')}</div>
+      ${isManager() && p.empty ? `<section class="dx-card sample-card" aria-labelledby="sampleTitle"><div class="grow">
+          <h3 id="sampleTitle">Try Rostr with sample data first</h3>
+          <p class="s">Loads a made-up company, Northwind Builders: 4 sites, 48 employees, some leave, seats and one marked day. Every name, number and email is invented.
+          To start clean afterwards, delete the workspace in Settings, Workspace.</p></div>
+          <button type="button" class="btn btn-outline" id="loadSample">Load sample data</button></section>` : ''}`;
+    const b = $('#loadSample', el);
+    if (b) b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api('POST', '/api/sample-data'); toast(`Sample data loaded: ${plural(r.employees, 'employee')} at ${plural(r.sites, 'site')}`); }
+      catch (e) { toast(e.message, 'error'); b.disabled = false; return; }
+      await loadInto(el, () => load(todayIso()), render);
+    };
+  }
+
   function render() {
     const el = st.el;
     if (!el || !el.isConnected) return;
+    if (!st.d.progress.employees && st.date === todayIso()) return firstRun();
     const { dash, mp, log, slots, away } = st.d;
     const t = mp.total;
     const today = todayIso();
@@ -92,9 +151,11 @@
           <div class="s">${isToday ? 'Live view' : 'Looking back'} · ${plural(st.d.sites.length, 'site')} · ${plural(dash.total, 'employee')}</div></div>
         <div class="dash-actions">
           <label class="dash-date-box"><span><span aria-hidden="true">📅</span> Date:</span><input type="date" id="dashDate" value="${esc(st.date)}" max="${today}"></label>
+          <button type="button" class="btn btn-outline" id="shareBtn"><span aria-hidden="true">📤</span> Share</button>
           ${canWrite() ? `<a class="btn" href="#/daily-log" data-logdate="${esc(st.date)}"><span aria-hidden="true">✅</span> Mark ${isToday ? 'today' : 'this day'}</a>` : ''}
         </div>
       </div>
+      ${setupBlock()}
       <section class="dx-card dash-attn" aria-labelledby="attnTitle">
         <div class="emp-row" style="margin-bottom:14px"><h3 id="attnTitle"><span aria-hidden="true">🔔</span> Needs attention</h3>${items.length ? `<span class="pill count">${items.length}</span>` : ''}<span class="s" style="margin-left:auto">Clears itself when fixed</span></div>
         ${items.length ? items.map(i => `<div class="wrow ux-attn"><span class="ico" aria-hidden="true">${i.ico}</span><div class="grow"><div class="t">${esc(i.t)}</div><div class="s">${esc(i.s)}</div></div>
@@ -169,8 +230,58 @@
     </div>`;
   }
 
+  function setupBlock() {
+    if (!isManager()) return '';
+    let hidden = false; try { hidden = localStorage.getItem(HIDE) === '1'; } catch { /* storage off: show it */ }
+    const c = checklist();
+    return c.done < c.total && !hidden ? c.html : '';
+  }
+
+  // ---------------- share today's report ----------------
+  // The server writes the text; this only shows it. Copy uses the clipboard, Print the browser. Nothing is sent anywhere.
+  function share(date = (st.d && st.date) || todayIso()) {
+    const parts = [['totals', 'Totals (present, absent, leave, open seats)', true], ['sites', 'Sites', true], ['short', 'Positions that are short', true], ['absent', 'Names of absent people', false]];
+    const d = openDialog({
+      title: `Share the report for ${fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}`, width: 760,
+      body: `<div class="ux-share"><pre class="ux-bubble" id="shareText" aria-live="polite">Loading…</pre>
+          <div class="btns"><button type="button" class="btn btn-success" id="copyReport"><span aria-hidden="true">📋</span> Copy as text</button>
+            <button type="button" class="btn btn-outline" id="printReport"><span aria-hidden="true">🖨️</span> Print</button>
+            <a class="btn btn-outline" href="/api/export/daily?date=${esc(date)}" download><span aria-hidden="true">📥</span> Excel</a>
+            <p class="s">Paste it into WhatsApp or an email yourself. Rostr does not send it anywhere.</p></div></div>
+        <fieldset class="share-parts"><legend class="ux-label">What goes in</legend>${parts.map(([k, l, on]) => `<label class="toggle-label"><input type="checkbox" data-part="${k}"${on ? ' checked' : ''}> ${l}</label>`).join('')}</fieldset>`,
+      footer: '<button type="button" class="btn btn-ghost" data-close>Close</button>',
+    });
+    d.el.querySelectorAll('[data-close]').forEach(b => b.onclick = d.close);
+    let text = '';
+    const refresh = async () => {
+      const q = new URLSearchParams({ date });
+      d.el.querySelectorAll('[data-part]').forEach(c => q.set(c.dataset.part, c.checked ? '1' : '0'));
+      try { text = (await api('GET', `/api/report/day?${q}`)).text; d.el.querySelector('#shareText').textContent = text; }
+      catch (e) { d.el.querySelector('#shareText').textContent = e.message; }
+    };
+    d.el.querySelectorAll('[data-part]').forEach(c => c.onchange = refresh);
+    d.el.querySelector('#copyReport').onclick = async () => {
+      try { await navigator.clipboard.writeText(text); toast('Copied. Paste it where you need it.'); }
+      catch { const r = document.createRange(); r.selectNodeContents(d.el.querySelector('#shareText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Press Ctrl + C to copy the selected text', 'error'); }
+    };
+    d.el.querySelector('#printReport').onclick = () => {
+      const box = document.createElement('div');
+      box.className = 'print-only'; box.innerHTML = `<pre>${esc(text)}</pre>`;
+      document.body.append(box); document.body.classList.add('print-report');
+      const done = () => { box.remove(); document.body.classList.remove('print-report'); removeEventListener('afterprint', done); };
+      addEventListener('afterprint', done);
+      window.print();
+      setTimeout(done, 1000); // in case afterprint never fires
+    };
+    refresh();
+    return d;
+  }
+
   function bind() {
     const el = st.el;
+    $('#shareBtn', el).onclick = () => share();
+    const hide = $('#hideSetup', el);
+    if (hide) hide.onclick = () => { try { localStorage.setItem(HIDE, '1'); } catch { /* not kept */ } render(); $('#attnTitle', el).focus?.(); };
     $('#dashDate', el).onchange = async (ev) => {
       const v = ev.target.value && ev.target.value <= todayIso() ? ev.target.value : todayIso();
       await loadInto(el, () => load(v), render);
@@ -181,6 +292,7 @@
 
   window.Screens = window.Screens || {};
   window.Screens.dashboard = {
+    share,
     async show(el) {
       st.el = el;
       if (!st.d) el.innerHTML = '<p class="s">Loading the dashboard…</p>';

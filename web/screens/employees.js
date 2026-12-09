@@ -499,7 +499,15 @@
       try { await load(); } catch (e) {
         el.innerHTML = `<div class="error-message show" role="alert">${esc(e.message)}</div>`; return;
       }
+      // Quick find (Ctrl+K) names an employee to open or a site to filter by (openOn); the list starts clean for it.
+      const want = this.openOn; this.openOn = null;
+      if (want) {
+        st.q = ''; st.status = 'all'; st.viewId = null; st.selected.clear(); st.mode = 'view';
+        st.filters = want.site_id ? { site_id: String(want.site_id) } : {};
+        st.open = want.id && st.all.some(e => e.id === want.id) ? want.id : null;
+      }
       if (st.el === el) render();
+      if (want && want.id) { const p = $('#panel', el); if (p) p.focus(); }
     },
     undo: runUndo,
   };

@@ -10,8 +10,16 @@ const shape = (r) => ({
   id: r.id, key: r.key, label: r.label, type: r.type, options: r.options ? JSON.parse(r.options) : null,
   required: !!r.required, section: r.section, sort: r.sort,
   show_list: !!r.show_list, show_filter: !!r.show_filter, show_export: !!r.show_export,
-  builtin: !!r.builtin, archived_at: r.archived_at,
+  builtin: !!r.builtin, archived_at: r.archived_at, remind_days: r.remind_days ?? null,
 });
+
+// Days ahead a date field warns on the dashboard: null (off) or 1 to 365, and only on date fields.
+function cleanRemind(v, type) {
+  if (v === null || v === undefined) return null;
+  if (type !== 'date') throw bad('remind_days is only for date fields');
+  if (!Number.isInteger(v) || v < 1 || v > 365) throw bad('remind_days must be a whole number from 1 to 365');
+  return v;
+}
 
 function list(db, entity, includeArchived) {
   const where = includeArchived ? '' : ' AND archived_at IS NULL';
@@ -63,12 +71,13 @@ function create(db, entity, b) {
   const key = uniqueKey(db, entity, label);
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM fields WHERE entity = ?').get(entity).n;
   const section = b.section === undefined ? 'Details' : cleanText(b.section, 'section', 100);
+  const remind = cleanRemind(b.remind_days, b.type);
   const t = now();
   const r = db.prepare(`INSERT INTO fields
-    (entity, key, label, type, options, required, section, sort, show_list, show_filter, show_export, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    (entity, key, label, type, options, required, section, sort, show_list, show_filter, show_export, remind_days, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     entity, key, label, b.type, options && JSON.stringify(options), flag(b.required, 0, 'required'), section, sort,
-    flag(b.show_list, 0, 'show_list'), flag(b.show_filter, 0, 'show_filter'), flag(b.show_export, 1, 'show_export'), t, t);
+    flag(b.show_list, 0, 'show_list'), flag(b.show_filter, 0, 'show_filter'), flag(b.show_export, 1, 'show_export'), remind, t, t);
   return shape(getRow(db, entity, r.lastInsertRowid));
 }
 
@@ -91,6 +100,8 @@ function update(db, entity, id, b) {
     if (b.section !== undefined) next.section = cleanText(b.section, 'section', 100);
     if (b.type !== undefined) { if (!TYPES.includes(b.type)) throw bad('unknown type'); next.type = b.type; }
     for (const k of ['required', 'show_list', 'show_filter', 'show_export']) next[k] = !!flag(b[k], +cur[k], k);
+    // a type change away from date drops the reminder
+    next.remind_days = b.remind_days !== undefined ? cleanRemind(b.remind_days, next.type) : next.type === 'date' ? cur.remind_days : null;
 
     const bothSelect = cur.type === 'select' && next.type === 'select';
     const renames = bothSelect && b.optionRenames ? b.optionRenames : {};
@@ -127,9 +138,9 @@ function update(db, entity, id, b) {
     }
 
     db.prepare(`UPDATE fields SET label = ?, type = ?, options = ?, required = ?, section = ?,
-      show_list = ?, show_filter = ?, show_export = ?, updated_at = ? WHERE id = ?`).run(
+      show_list = ?, show_filter = ?, show_export = ?, remind_days = ?, updated_at = ? WHERE id = ?`).run(
       next.label, next.type, next.options && JSON.stringify(next.options), +next.required, next.section,
-      +next.show_list, +next.show_filter, +next.show_export, now(), cur.id);
+      +next.show_list, +next.show_filter, +next.show_export, next.remind_days, now(), cur.id);
     return shape(getRow(db, entity, cur.id));
   });
 }
