@@ -9,7 +9,7 @@ Owner rule 2026-12-09 (`~/.claude/rules/app-updates.md`): every app tells users 
 
 ## Release feed
 
-HTTPS JSON. Default URL: `https://github.com/rostr-app/rostr/releases/latest/download/latest.json`. This is a placeholder until the public repo exists. Managers can change it in Settings (`settings.update_feed_url`).
+HTTPS JSON. Default URL: `https://github.com/zairasheedapps/rostr/releases/latest/download/latest.json` (the public repo; no release is published yet, so the check finds nothing until the first one). Managers can change it in Settings (`settings.update_feed_url`).
 
 ```json
 {
@@ -17,10 +17,10 @@ HTTPS JSON. Default URL: `https://github.com/rostr-app/rostr/releases/latest/dow
   "minimum_version": "0.1.0",
   "required_reason": "Rostr 0.1.0 has a security problem in how it checks sign-ins.",
   "notes": ["Week view for leave", "Import reads more Excel date formats"],
-  "url": "https://github.com/rostr-app/rostr/releases/download/v0.2.0/Rostr-0.2.0.exe",
+  "url": "https://github.com/zairasheedapps/rostr/releases/download/v0.2.0/Rostr-0.2.0.exe",
   "sha256": "64 hex chars",
   "size": 36805632,
-  "page": "https://github.com/rostr-app/rostr/releases/tag/v0.2.0"
+  "page": "https://github.com/zairasheedapps/rostr/releases/tag/v0.2.0"
 }
 ```
 

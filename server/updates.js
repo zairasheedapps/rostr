@@ -12,7 +12,7 @@ const backup = require('./backup');
 
 const VERSION = require('../package.json').version;
 const RELEASE_NOTES = require('../release-notes.json');
-const DEFAULT_FEED = 'https://github.com/rostr-app/rostr/releases/latest/download/latest.json'; // placeholder until the public repo exists
+const DEFAULT_FEED = 'https://github.com/zairasheedapps/rostr/releases/latest/download/latest.json';
 const FEED_MAX = 64 * 1024;
 const EXE_MAX = 300 * 1024 * 1024;
 const DAY = 86400e3;
