@@ -51,7 +51,15 @@ Data is stored in one SQLite file:
 `npm run build` makes `dist/Rostr.exe` (about 90 MB, the Node runtime inside, no console window): a single exe with the Rostr icon. Double-click it and it opens Rostr in an Edge app window (or your default browser). Data stays in `%LOCALAPPDATA%\Rostr`.
 
 - The exe is **not signed yet**, so Windows SmartScreen shows "Unknown publisher" the first time. Signing or a Microsoft Store release comes before the public release.
-- Updates: Rostr can check a release feed and update itself, with a backup first and only when a manager taps Update.
+- Updates: Rostr checks the release feed at start and once a day (in Settings > Updates you can also check now). A new version shows a banner ("Rostr 0.2.0 is ready", Update / Later); if the release sets a minimum version, the update sheet can't be closed. It backs up your data first, then downloads, checks the file and installs. Updates are published from the repo: `npm run release -- --notes "Week view; Faster import"`.
+
+## Releasing an update
+
+1. Bump the version: `npm version patch --no-git-tag-version` (or `minor` / `major`), then commit.
+2. `npm run release -- --notes "What changed; Another line"` builds the exe, writes `latest.json`, checks it with the app's own parser, and creates the GitHub release with both files (`--dry-run` first if you like).
+3. Add `--minimum 0.1.0 --reason "Why it is required"` when older versions must update before they can go on.
+
+The app reads `https://github.com/zairasheedapps/rostr/releases/latest/download/latest.json`, so it sees the release on its next check (restart the app to see it at once).
 
 ## How it is built
 
