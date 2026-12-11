@@ -206,6 +206,9 @@ function send(res, status, obj, filename, type) {
 
 // ---- static files: the page in web/. Public, GET/HEAD only, allowlisted types (nosniff is on, so the type must be right) ----
 const WEB = path.join(__dirname, '..', 'web');
+// In the exe, web/ is inside the single executable: build.js ships it as SEA assets named "web/...".
+let sea = false;
+try { sea = require('node:sea').isSea(); } catch { /* older node: not packaged */ }
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
@@ -220,7 +223,14 @@ function serveStatic(req, res, pathname) {
   const type = TYPES[path.extname(file).toLowerCase()];
   if (!file.startsWith(WEB + path.sep) || !type) throw httpError(404, 'not_found', 'Not found');
   let body;
-  try { body = fs.readFileSync(file); } catch { throw httpError(404, 'not_found', 'Not found'); } // missing file or a directory
+  if (sea) {
+    try {
+      const a = require('node:sea').getAsset('web/' + path.relative(WEB, file).split(path.sep).join('/'));
+      body = Buffer.isBuffer(a) ? a : Buffer.from(a); // getAsset gives an ArrayBuffer (or a string for text)
+    } catch { throw httpError(404, 'not_found', 'Not found'); } // missing asset
+  } else {
+    try { body = fs.readFileSync(file); } catch { throw httpError(404, 'not_found', 'Not found'); } // missing file or a directory
+  }
   res.writeHead(200, { 'content-type': type, 'content-length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
@@ -251,6 +261,8 @@ function createHandler(getDb, getPort, app) {
       const url = new URL(req.url, 'http://127.0.0.1');
       const isApi = url.pathname === '/api' || url.pathname.startsWith('/api/');
       if (!isApi && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, url.pathname);
+      // Quit only ends the process, so it works before setup too (an install or uninstall may meet a fresh copy).
+      if (req.method === 'POST' && url.pathname === '/api/quit') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }); res.end('{"ok":true}'); return setTimeout(() => process.exit(0), 100); }
       let hit = null;
       for (const r of routes) {
         const m = r.method === req.method && r.re.exec(url.pathname);

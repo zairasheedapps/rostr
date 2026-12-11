@@ -8,9 +8,13 @@
   },
   "scripts": {
     "start": "node server/main.js",
+    "build": "node build.js",
     "test": "node --test \"tests/*.test.js\""
   },
   "dependencies": {
     "exceljs": "4.4.0"
+  },
+  "devDependencies": {
+    "rcedit": "^5.0.2"
   }
 }
