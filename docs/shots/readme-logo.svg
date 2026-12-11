@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="305 300 650 650" width="650" height="650"><defs>
+    <linearGradient id="navy" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#6540A8"/>
+      <stop offset="0.59" stop-color="#4E2A84"/>
+      <stop offset="0.74" stop-color="#3A1F66"/>
+      <stop offset="1" stop-color="#4A2780"/>
+    </linearGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBF9FA"/>
+      <stop offset="1" stop-color="#F3EEFB"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF9A6B"/>
+      <stop offset="0.5" stop-color="#FF6B35"/>
+      <stop offset="1" stop-color="#FF7A45"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="25" stdDeviation="15" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs><g>
+    <path d="M 403 321 H 753 A 185 185 0 0 1 753 691 L 700 691 V 800 H 323 V 401 C 323 357 357 321 403 321 Z" fill="url(#white)"/>
+    <path d="M 323 760 C 352 663 426 577 520 577 C 580 577 690 625 748 690 L 905 848 C 930 872 918 925 862 925 H 408 C 348 925 323 900 323 840 Z" fill="url(#blue)"/>
+  </g></svg>
