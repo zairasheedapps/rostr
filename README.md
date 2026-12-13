@@ -50,8 +50,16 @@ Data is stored in one SQLite file:
 
 `npm run build` makes `dist/Rostr.exe` (about 90 MB, the Node runtime inside, no console window): a single exe with the Rostr icon. Double-click it and it opens Rostr in an Edge app window (or your default browser). Data stays in `%LOCALAPPDATA%\Rostr`.
 
-- The exe is **not signed yet**, so Windows SmartScreen shows "Unknown publisher" the first time. Signing or a Microsoft Store release comes before the public release.
+- The exe is **not signed yet**, so Windows SmartScreen shows "Unknown publisher" the first time. The Microsoft Store release avoids that (Microsoft signs Store packages); the owner decided on the Store on 2026-12-13.
 - Updates: Rostr checks the release feed at start and once a day (in Settings > Updates you can also check now). A new version shows a banner ("Rostr 0.2.0 is ready", Update / Later); if the release sets a minimum version, the update sheet can't be closed. It backs up your data first, then downloads, checks the file and installs. Updates are published from the repo: `npm run release -- --notes "Week view; Faster import"`.
+
+## Microsoft Store
+
+The Store version is an MSIX package: the Store installs it, updates it and removes it (no self-install, no self-update, no SmartScreen). The code notices it runs from `WindowsApps` (`server/store.js`) and turns its own installer and updater off.
+
+1. Reserve the name in [Partner Center](https://partner.microsoft.com/) (publisher: Azen Studios) and copy the Identity Name, Publisher and Store ID from the Product identity page into `tools/store-identity.json`.
+2. `npm run build`, then `npm run msix` (needs Python with Pillow, and the Windows SDK's `makeappx`). This makes `dist/Rostr.msix`; the Store signs it.
+3. Upload `dist/Rostr.msix` in Partner Center with the listing (screenshots, description, age rating, privacy) and submit.
 
 ## Releasing an update
 

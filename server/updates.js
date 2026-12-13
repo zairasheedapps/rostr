@@ -8,6 +8,7 @@ const https = require('node:https');
 const crypto = require('node:crypto');
 const childProcess = require('node:child_process');
 const { httpError } = require('./validate');
+const { isStore } = require('./store');
 const backup = require('./backup');
 
 const VERSION = require('../package.json').version;
@@ -90,7 +91,7 @@ function init(app) {
     whats_new: last && compare(VERSION, last) === 1 ? { version: VERSION, notes: RELEASE_NOTES[VERSION] || [] } : null,
     dl: { phase: 'idle' }, timer: null, ca: undefined, abort: null,
     spawn: childProcess.spawn, exit: () => { app.close(); process.exit(0); }, // swapped out by tests
-    exe: app.mode === 'local' ? exeTarget() : null }; // once: the check writes a probe file
+    exe: app.mode === 'local' && !isStore() ? exeTarget() : null }; // once: the check writes a probe file
   if (last !== VERSION) setSetting(db, 'last_run_version', VERSION);
 }
 
@@ -111,7 +112,9 @@ async function check(app) {
 }
 
 // First check after `first` ms, then daily. Both are skipped while the off switch is off. Started by main.js only.
+// The Store copy does not check at all: the Store keeps it up to date.
 function startTimer(app, { first = 15000 } = {}) {
+  if (isStore()) return;
   stopTimer(app);
   const tick = () => { if (autoOn(app)) check(app); };
   const t1 = setTimeout(tick, first); t1.unref();
@@ -202,10 +205,10 @@ function state(c) {
   const show = isNewer(u) || isRequired(u);
   const { file, ...dl } = u.dl;
   return {
-    current: VERSION, mode: c.mode, auto: autoOn(c.app), feed_url: feedUrl(c.app), default_feed_url: DEFAULT_FEED,
+    current: VERSION, mode: c.mode, store: isStore(), auto: autoOn(c.app), feed_url: feedUrl(c.app), default_feed_url: DEFAULT_FEED,
     checked_at: u.checked_at, last_error: u.last_error,
     latest: show ? u.latest : null, available: isNewer(u), required: isRequired(u),
-    later: u.later, required_closable: u.failed === true || c.mode === 'hosted', required_closed: u.required_closed,
+    later: u.later, required_closable: u.failed === true || c.mode === 'hosted' || isStore(), required_closed: u.required_closed,
     download: dl, can_self_install: c.mode === 'local' && !!u.exe, whats_new: u.whats_new,
   };
 }
@@ -217,7 +220,7 @@ function dismiss(c) {
   if (what === 'later') u.later = true;
   else if (what === 'whats_new') u.whats_new = null;
   else if (what === 'required') {
-    if (!(u.failed || c.mode === 'hosted')) throw httpError(409, 'update_required', 'This update is needed before Rostr can go on');
+    if (!(u.failed || c.mode === 'hosted' || isStore())) throw httpError(409, 'update_required', 'This update is needed before Rostr can go on');
     u.required_closed = true;
   } else throw httpError(400, 'invalid_value', 'what must be later, whats_new or required');
   return state(c);
@@ -235,7 +238,9 @@ function saveSettings(c) {
   return state(c);
 }
 
-const localOnly = (c) => { if (c.mode !== 'local') throw httpError(404, 'not_available', 'Updates are installed by whoever runs this server'); };
+const localOnly = (c) => {
+  if (c.mode !== 'local' || isStore()) throw httpError(404, 'not_available', isStore() ? 'The Microsoft Store installs updates' : 'Updates are installed by whoever runs this server');
+};
 
 function download(c) {
   localOnly(c);

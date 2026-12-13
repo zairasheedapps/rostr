@@ -45,11 +45,11 @@
       b.innerHTML = banner('✨', `Rostr was updated to ${esc(s.whats_new.version)}`, `${s.whats_new.notes.length ? '<div class="s">What\'s new:</div>' : ''}${notesHtml(s.whats_new.notes)}`,
         '<button type="button" class="btn btn-ghost" data-upd="gotit">Got it</button>');
     } else if (L && s.available && !s.later && !s.required && s.download.phase === 'idle') {
-      const hosted = s.mode === 'hosted';
+      const hosted = s.mode === 'hosted', store = s.store, managed = hosted || store;
       b.innerHTML = banner('✨', `Rostr ${esc(L.version)} is ready`,
         `<div class="s">You have ${esc(s.current)}. ${L.notes.length ? 'What\'s new:' : ''}</div>${notesHtml(L.notes)}
-         <div class="upd-foot">${hosted ? 'Whoever runs your Rostr server installs it.' : 'Rostr saves a backup of your data before it updates.'}</div>`,
-        `<button type="button" class="btn btn-ghost" data-upd="later">Later</button>${hosted
+         <div class="upd-foot">${store ? 'The Microsoft Store installs it.' : hosted ? 'Whoever runs your Rostr server installs it.' : 'Rostr saves a backup of your data before it updates.'}</div>`,
+        `<button type="button" class="btn btn-ghost" data-upd="later">Later</button>${managed
           ? (L.page ? `<a class="btn" href="${esc(L.page)}" target="_blank" rel="noopener noreferrer">Release notes</a>` : '')
           : '<button type="button" class="btn" data-upd="update">Update</button>'}`);
     } else b.innerHTML = '';
@@ -127,13 +127,13 @@
         `<button type="button" class="btn btn-ghost" data-upd="close">Later</button><button type="button" class="btn" data-upd="update">Try again</button>`, true);
     }
     if (s.required && L && !s.required_closed) {
-      const hosted = s.mode === 'hosted';
+      const hosted = s.mode === 'hosted', store = s.store, managed = hosted || store;
       const escape = s.required_closable;
       return openSheet('Update needed', `<div class="upd-why"><b>Why:</b> ${esc(L.required_reason || `Rostr ${s.current} is no longer safe to use. Rostr ${L.version} fixes it.`)}</div>
-        <p>${hosted ? 'Ask whoever runs your Rostr server to update it.' : 'Update now to keep using Rostr. It takes about a minute, and your data stays on this PC.'}</p>
+        <p>${store ? 'Updates come from the Microsoft Store.' : hosted ? 'Ask whoever runs your Rostr server to update it.' : 'Update now to keep using Rostr. It takes about a minute, and your data stays on this PC.'}</p>
         ${L.notes.length ? `<div class="s upd-also">Also in ${esc(L.version)}</div>${notesHtml(L.notes)}` : ''}
-        ${hosted ? '' : '<div class="upd-foot">Rostr saves a backup of your data first.</div>'}`,
-        `${escape ? '<button type="button" class="btn btn-ghost" data-upd="close-required">Close</button>' : ''}${escape && L.page ? `<a class="btn btn-ghost" href="${esc(L.page)}" target="_blank" rel="noopener noreferrer">Open release page</a>` : ''}${hosted ? '' : '<button type="button" class="btn" data-upd="update">Back up and update</button>'}`, escape);
+        ${managed ? '' : '<div class="upd-foot">Rostr saves a backup of your data first.</div>'}`,
+        `${escape ? '<button type="button" class="btn btn-ghost" data-upd="close-required">Close</button>' : ''}${escape && L.page ? `<a class="btn btn-ghost" href="${esc(L.page)}" target="_blank" rel="noopener noreferrer">Open release page</a>` : ''}${managed ? '' : '<button type="button" class="btn" data-upd="update">Back up and update</button>'}`, escape);
     }
     closeSheet();
   }
@@ -184,6 +184,11 @@
 
   function settingsHtml(s) {
     const L = s.latest;
+    if (s.store) { // the Store installs and updates the app; nothing here to change
+      return `<div id="updSettings"><div class="ss-section-title"><span aria-hidden="true">🔄</span> Updates</div>
+        <p class="ss-section-sub">The Microsoft Store keeps Rostr up to date.</p>
+        <div class="ss-row"><div class="grow"><div class="ss-name">Rostr ${esc(s.current)}</div><div class="s">Updates are installed by the Microsoft Store.</div></div></div></div>`;
+    }
     const status = s.last_error ? `Couldn't check: ${esc(s.last_error)} · last checked ${when(s.checked_at)}`
       : `${L && s.available ? `Rostr ${esc(L.version)} is available` : 'You have the newest version'} · checked ${when(s.checked_at)}`;
     const canUpdate = L && (s.available || s.required) && s.mode === 'local';
@@ -199,6 +204,7 @@
   }
 
   function bindSettings(el) {
+    if (st.s && st.s.store) return; // the Store section has no controls
     const redraw = (s) => { st.s = s; const sec = $('#updSettings', el); if (sec) { sec.outerHTML = settingsHtml(s); bindSettings(el); } draw(); };
     $('#updCheck', el).onclick = async (ev) => { ev.target.disabled = true; ev.target.textContent = 'Checking…'; try { redraw(await api('POST', '/api/updates/check')); } catch (e) { fail(e); redraw(st.s); } };
     const goBtn = $('#updGo', el); if (goBtn) goBtn.onclick = () => go('update');

@@ -20,6 +20,14 @@ test('install: NO_INSTALL (dev, tests) never installs', () => {
   try { assert.equal(install.action({ argv: ['node', elsewhere], exe: elsewhere }), 'run'); } finally { delete process.env.NO_INSTALL; }
 });
 
+test('install: the Microsoft Store copy always just runs (the Store installs and removes it)', () => {
+  process.env.ROSTR_STORE = '1';
+  try {
+    assert.equal(install.action({ argv: ['node', elsewhere], exe: elsewhere }), 'run');
+    assert.equal(install.action({ argv: ['node', 'Rostr.exe', '--uninstall'], exe: elsewhere }), 'run');
+  } finally { delete process.env.ROSTR_STORE; }
+});
+
 test('install: the installed path compares case-insensitively on Windows', () => {
   assert.equal(install.action({ argv: ['node'], exe: install.INSTALLED_EXE.toUpperCase() }), 'run');
 });

@@ -107,6 +107,13 @@ At start, the server compares `version` with `settings.last_run_version`. If the
 - The check still runs, unless it is off. Managers see banner 18a, with "Release notes" (the feed's `page`) in place of "Update", plus "Later". The text says to update the server, and the operator does the upgrade.
 - After the server is updated, banner 18g shows (as above).
 
+## Microsoft Store copy (`server/store.js`)
+
+- Detected when the exe runs from `WindowsApps` (`ROSTR_STORE=1/0` overrides it for tests).
+- The Store installs, updates and removes the app, so Rostr skips its own installer (`install.action` returns `run`) and never checks the feed (`startTimer` returns at once). Settings > Updates just says the Store keeps Rostr up to date.
+- Download, cancel and install return `404 not_available`; a required update can always be closed, and the sheet points to the Store instead of offering "Update".
+- "What's new" (18g) still works after a Store update, because it only compares versions.
+
 ## API
 
 | Method | Path | Role | Does |

@@ -11,6 +11,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { execFileSync, spawn } = require('node:child_process');
 const { openWindow } = require('./launch');
+const { isStore } = require('./store');
 
 const APP = 'Rostr';
 const PORT = () => Number(process.env.PORT) || 8765;
@@ -91,7 +92,9 @@ async function uninstall() {
 }
 
 // What a packaged start should do: 'uninstall', 'install' or 'run'.
+// The Store copy is installed and removed by the Store, so it always just runs.
 const action = ({ argv = process.argv, exe = process.execPath, installed = INSTALLED_EXE } = {}) => {
+  if (isStore(exe)) return 'run';
   if (argv.includes('--uninstall')) return 'uninstall';
   if (!process.env.NO_INSTALL && !sameFile(exe, installed)) return 'install';
   return 'run';
@@ -100,18 +103,19 @@ const action = ({ argv = process.argv, exe = process.execPath, installed = INSTA
 // A notification-area icon while the app runs: closing the window hides it, "Quit Rostr" stops the server.
 // PowerShell draws the tray icon (WinForms owns the icon until this process ends). onQuit stops the server.
 function tray(onQuit) {
+  const exe = isStore() ? process.execPath : INSTALLED_EXE; // the Store copy is not at INSTALLED_EXE
   const script = [
     'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
-    `$i = [System.Drawing.Icon]::ExtractAssociatedIcon(${psq(INSTALLED_EXE)})`,
+    `$i = [System.Drawing.Icon]::ExtractAssociatedIcon(${psq(exe)})`,
     '$n = New-Object System.Windows.Forms.NotifyIcon',
     '$n.Icon = $i; $n.Text = "Rostr: running"; $n.Visible = $true',
     '$m = New-Object System.Windows.Forms.ContextMenuStrip',
     '$o = $m.Items.Add("Open Rostr")',
-    `$o.add_Click({ Start-Process ${psq(INSTALLED_EXE)} })`,
+    `$o.add_Click({ Start-Process ${psq(exe)} })`,
     '$q = $m.Items.Add("Quit Rostr")',
     `$q.add_Click({ $n.Visible = $false; $n.Dispose(); [System.Windows.Forms.Application]::Exit() })`,
     '$n.ContextMenuStrip = $m',
-    '$n.add_DoubleClick({ Start-Process ' + psq(INSTALLED_EXE) + ' })',
+    '$n.add_DoubleClick({ Start-Process ' + psq(exe) + ' })',
     '[System.Windows.Forms.Application]::Run()',
     'exit 0',
   ].join('; ');

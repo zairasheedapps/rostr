@@ -149,6 +149,30 @@ let feed;
   await page.click('[data-upd="gotit"]');
   await page.waitForFunction(() => !document.querySelector('.upd-banner'));
 
+  // 6. The Microsoft Store copy: no Update button, the required sheet can close, Settings points at the Store
+  process.env.ROSTR_STORE = '1';
+  reset(); feed = good();
+  await post('/api/updates/check');
+  await open();
+  await page.waitForSelector('.upd-banner');
+  assert.match(await txt(), /The Microsoft Store installs it\./);
+  assert.equal(await page.$('[data-upd="update"]'), null, 'no Update button in the Store copy');
+  assert.ok(await page.$('a:has-text("Release notes")'));
+  await shot('store-available');
+  reset(); feed = good({ minimum_version: '0.2.0' });
+  await post('/api/updates/check');
+  await open();
+  await page.waitForSelector('.upd-sheet .upd-why');
+  assert.match(await txt(), /Updates come from the Microsoft Store\./);
+  await page.click('[data-upd="close-required"]');
+  await page.waitForFunction(() => !document.querySelector('.upd-sheet'));
+  await open('#/settings/updates');
+  await page.waitForSelector('#updSettings');
+  assert.match(await txt(), /The Microsoft Store keeps Rostr up to date\./);
+  assert.equal(await page.$('#updCheck'), null, 'no Check now in the Store copy');
+  await shot('store-settings');
+  delete process.env.ROSTR_STORE;
+
   await browser.close();
   server.closeAllConnections(); server.close(); mock.close(); app.close();
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

@@ -232,6 +232,19 @@ test('hosted mode: no download or install; required can be closed', async () => 
   } finally { app.mode = 'local'; }
 });
 
+test('the Microsoft Store copy: no download or install; required can be closed', async () => {
+  process.env.ROSTR_STORE = '1';
+  try {
+    feed = goodFeed({ minimum_version: '8.0.0' });
+    const r = await as(admin, 'POST', '/api/updates/check');
+    assert.equal(r.json.store, true);
+    assert.equal(r.json.required_closable, true);
+    assert.equal((await as(admin, 'POST', '/api/updates/download')).status, 404);
+    assert.equal((await as(admin, 'POST', '/api/updates/install')).status, 404);
+    assert.equal((await as(admin, 'POST', '/api/updates/dismiss', { what: 'required' })).status, 200);
+  } finally { delete process.env.ROSTR_STORE; }
+});
+
 test('"What\'s new" shows once after the version goes up', async () => {
   app.db.prepare("UPDATE settings SET value = '0.0.1' WHERE key = 'last_run_version'").run();
   const fake = { getDb: () => app.db, dir };
